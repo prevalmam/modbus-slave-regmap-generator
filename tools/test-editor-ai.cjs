@@ -13,8 +13,10 @@ const marker = /(<script id="html-project-data" type="application\/json">)([^<]*
 const plain = value => JSON.parse(JSON.stringify(value));
 
 function fixture(edit = () => {}) {
-  const draft = {version: 2, sourceName: "fixture.html", project: plain(core.sampleProject()), enumForm: null, bitsetForm: null};
+  const draft = {version: 4, sourceName: "fixture.html", project: plain(core.sampleProject()), enumForm: null, bitsetForm: null};
   edit(draft);
+  const typeNames = vm.runInContext("REGISTER_TYPE_NAMES", core);
+  draft.project.registers.forEach(row => {row.type = typeNames[row.type];});
   return original.replace(marker, (_, open, _data, close) => open + JSON.stringify(draft).replace(/</g, "\\u003c") + close);
 }
 
@@ -38,8 +40,8 @@ test("HTML checking works with only the standalone tool and HTML, leaving all in
   const {status, report} = run(directory, ["product.html"]);
   assert.equal(status, 0);
   assert.equal(report.ok, true);
-  assert.equal(report.registers, 6);
-  assert.equal(report.schemaVersion, 7);
+  assert.equal(report.registers, core.sampleProject().registers.length);
+  assert.equal(report.schemaVersion, 9);
   assert.deepEqual(report.errors, []);
   assert.deepEqual(report.warnings, []);
   assert(report.generatedFiles.includes("modbus_parser.c"));
@@ -117,13 +119,15 @@ test("warnings remain visible while valid definitions can generate", t => {
 
 test("comparison reports definition and generated-code changes, and preflights the comparison before writing", t => {
   const directory = temporary(t), before = path.join(directory, "before.html"), after = path.join(directory, "after.html");
-  fs.writeFileSync(before, fixture());
+  fs.writeFileSync(before, fixture(d => {d.project.registers[0].default = "0";}));
   fs.writeFileSync(after, fixture(d => {d.project.registers[0].default = "2";}));
   const report = checkHtml(after, {compare: before});
   assert.deepEqual(report.comparison.definitionChanges, [{op: "replace", path: "/registers/0/valueDomain/default", before: 0, after: 2}]);
   assert(report.comparison.changedFiles.includes("modbus_reg_map_slave.c"));
+  const labelBefore = path.join(directory, "label-before.html");
+  fs.writeFileSync(labelBefore, fixture());
   fs.writeFileSync(after, fixture(d => {d.project.enums[0].label = "New label";}));
-  const labels = checkHtml(after, {compare: before});
+  const labels = checkHtml(after, {compare: labelBefore});
   assert.deepEqual(labels.comparison.changedFiles, []);
   assert.equal(labels.comparison.definitionChanges[0].path, "/enums/0/label");
   fs.writeFileSync(before, "invalid HTML");

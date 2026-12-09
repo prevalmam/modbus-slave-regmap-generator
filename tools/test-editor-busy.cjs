@@ -99,7 +99,7 @@ test("busy callback symbols reject register, length, enum, bitset and group-type
     p => { p.registers[0].name = "first_t"; p.enums[0].id = "modbus_user_is_busy_first"; },
     p => { p.registers[0].name = "first_from_register"; p.enums[0].id = "modbus_user_is_busy_first"; },
     p => { p.registers[0].name = "first_bits_t"; p.bitsetDefs = [{id: "modbus_user_is_busy_first", label: "Bits", width: 16, bits: [{bit: 0, id: "on", label: "On"}]}]; },
-    p => { p.registers[0].name = "first_after_t"; p.registers[1].groupValidate = "user_is_busy_first"; }
+    p => { p.registers[0].name = "first_after_t"; p.groupValidationDefs.push({id: "user_is_busy_first", label: "Busy"}); p.registers[1].groupValidate = "user_is_busy_first"; }
   ];
   for (const mutate of mutations) {
     const p = project(); mutate(p);

@@ -5,6 +5,7 @@ const core = require("./editor-core.cjs");
 
 function fixture() {
   const p = core.sampleProject();
+  p.groupValidationDefs.push({id: "mixed", label: "Mixed values"});
   p.registers = [
     core.draftRow({address: 0, name: "number", type: "uint16_t", length: 1, nvmOffset: 0}),
     core.draftRow({address: 1, name: "array", type: "uint32_t", length: 2, nvmOffset: 2}),
@@ -12,7 +13,7 @@ function fixture() {
     core.draftRow({address: 8, name: "mode", type: "uint16_t", length: 1, nvmOffset: 16})
   ];
   for (const row of p.registers) Object.assign(row, {access: "RW", writeCheck: true, groupValidate: "mixed"});
-  p.registers[3].enumDomain = {kind: "enum", enumId: "modbus_parity", defaultMemberId: "none"};
+  p.registers[3].enumDomain = {kind: "enum", enumId: "modbus_operation_request", defaultMemberId: "none"};
   return p;
 }
 
@@ -31,7 +32,7 @@ test("group callback payload owns scalar, array, string and enum values", () => 
   assert.match(payload, /uint16_t number;/);
   assert.match(payload, /uint32_t array\[2U\];/);
   assert.match(payload, /char text\[6U\];/);
-  assert.match(payload, /modbus_parity_t mode;/);
+  assert.match(payload, /modbus_operation_request_t mode;/);
   assert.ok(!h.includes("modbus_reg_snapshot_t"));
   assert.match(c, /memcpy\(validation_copy.mixed.array, snapshot.array, sizeof\(validation_copy.mixed.array\)\)/);
   assert.match(c, /memcpy\(validation_copy.mixed.text, snapshot.text.data, sizeof\(validation_copy.mixed.text\)\)/);
@@ -61,6 +62,18 @@ test("no validation groups leave the internal snapshot type private", () => {
   const f = files(p);
   assert.ok(!f["modbus_reg_write_guard_slave.h"].includes("modbus_reg_snapshot_t"));
   assert.match(f["modbus_parser.c"], /const uint8_t \*unused;/);
+  assert.doesNotMatch(f["modbus_reg_write_guard_slave.h"], /modbus_user_group_validate_mixed/);
+});
+
+test("validation groups require a registered ID but accept read-only members", () => {
+  const p = fixture();
+  p.registers[0].access = "RO";
+  p.registers[0].writeCheck = false;
+  const original = files(p);
+  p.groupValidationDefs.find(group => group.id === "mixed").label = "別の表示名";
+  assert.deepEqual(files(p), original);
+  p.groupValidationDefs = p.groupValidationDefs.filter(group => group.id !== "mixed");
+  assert.match(core.inspectProject(p).errors[0].text, /登録済みのグループ検証/);
 });
 
 module.exports = {fixture};

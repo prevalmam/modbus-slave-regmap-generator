@@ -2,7 +2,6 @@
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
 const {spawnSync} = require("node:child_process");
@@ -13,6 +12,8 @@ const script = [...original.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
   .find(match => !match[1].includes("application/json"))[2];
 const draftSlot = /(<script id="html-project-data" type="application\/json">)([^<]*)(<\/script>)/;
 const licenseSlot = /<pre id="license-text" lang="en">([\s\S]*?)<\/pre>/;
+const fontStyleSlot = /<style id="editor-fonts">([\s\S]*?)<\/style>/;
+const readmeSlot = /<article class="readme-article">([\s\S]*?)<\/article>/;
 const escaped = text => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 test("standalone HTML contains the complete unchanged LICENSE and accessible dialog controls", () => {
@@ -22,11 +23,16 @@ test("standalone HTML contains the complete unchanged LICENSE and accessible dia
   assert(!original.includes("<!-- @license-text -->"));
 });
 
-test("HTML rebuilding embeds LICENSE safely and preserves the saved definition on repeated builds", t => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "regmap-license-"));
+test("HTML rebuilding retains the documentation, license and saved definition on repeated builds", t => {
+  const build = path.join(root, "build");
+  fs.mkdirSync(build, {recursive: true});
+  const directory = fs.mkdtempSync(path.join(build, "regmap-license-"));
   t.after(() => fs.rmSync(directory, {recursive: true, force: true}));
-  for (const name of ["tools", "src/editor", "build/editor"]) fs.mkdirSync(path.join(directory, name), {recursive: true});
-  for (const name of ["tools/build-editor.mjs", "src/editor/editor.template.html", "LICENSE", "modbus-regmap-editor.html"]) {
+  for (const name of ["tools", "src/editor", "build/editor", "images"]) fs.mkdirSync(path.join(directory, name), {recursive: true});
+  fs.cpSync(path.join(root, "src/editor/fonts"), path.join(directory, "src/editor/fonts"), {recursive: true});
+  fs.cpSync(path.join(root, "images/readme"), path.join(directory, "images/readme"), {recursive: true});
+  for (const name of ["tools/build-editor.mjs", "tools/render-editor-readme.mjs", "src/editor/editor.template.html",
+    "LICENSE", "README.md", "modbus-regmap-editor.html"]) {
     fs.copyFileSync(path.join(root, name), path.join(directory, name));
   }
   fs.writeFileSync(path.join(directory, "build/editor/editor.js"), script);
@@ -35,7 +41,15 @@ test("HTML rebuilding embeds LICENSE safely and preserves the saved definition o
     const result = rebuild(); assert.equal(result.status, 0, result.stderr);
     const html = fs.readFileSync(path.join(directory, "modbus-regmap-editor.html"), "utf8");
     assert.equal(html.match(licenseSlot)[1], escaped(license));
+    assert.equal(html.match(readmeSlot)[1], original.match(readmeSlot)[1]);
     assert.equal(html.match(draftSlot)[2], original.match(draftSlot)[2]);
+    const embeddedFonts = [...html.match(fontStyleSlot)[1].matchAll(/data:font\/woff2;base64,([^\"]+)/g)];
+    for (const [index, name] of ["noto-sans-jp", "noto-sans-mono"].entries()) {
+      const fontPath = path.join(directory, "src/editor/fonts", name);
+      assert.deepEqual(Buffer.from(embeddedFonts[index][1], "base64"), fs.readFileSync(`${fontPath}.woff2`));
+      const fontLicense = fs.readFileSync(`${fontPath}-OFL.txt`, "utf8").replace(/\r\n?/g, "\n");
+      assert(html.includes(escaped(fontLicense)));
+    }
   }
   const special = license + "\n<&> $& </pre><script>\n";
   fs.writeFileSync(path.join(directory, "LICENSE"), special);
@@ -64,5 +78,7 @@ test("the actual HTML save handler retains the full license while updating embed
   vm.runInContext(script.slice(start, end), context);
   assert.equal(await context.saveEditorHtml(), true);
   assert.equal(disk.match(licenseSlot)[1], escaped(license));
+  assert.equal(disk.match(fontStyleSlot)[1], original.match(fontStyleSlot)[1]);
+  assert.equal(disk.match(readmeSlot)[1], original.match(readmeSlot)[1]);
   assert.equal(JSON.parse(disk.match(draftSlot)[2]).project.registers[0].summary, "edited");
 });

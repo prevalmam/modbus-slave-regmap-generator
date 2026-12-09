@@ -46,9 +46,11 @@ function generatorEntries(project: ValidatedProject): GeneratorEntry[] {
   return registers.map(row => {
     const count = typeof row.length === "number" ? row.length : lengths.get(row.length);
     if (count === undefined) throw Error("配列長定義が見つかりません。" + row.name);
-    const bytes = TYPE_BYTES[row.type] * count;
-    const array = isOneOf(NUMERIC_TYPES, row.type) && count > 1;
-    const {valueDomain, ...fields} = row;
+    const {valueDomain, type: typeName, ...fields} = row;
+    const type = registerTypeFromName(typeName);
+    if (!type) throw Error("Unknown register type: " + typeName);
+    const bytes = TYPE_BYTES[type] * count;
+    const array = isOneOf(NUMERIC_TYPES, type) && count > 1;
     let definition: RegisterEnum | undefined;
     let bitsetDefinition: BitsetDefinition | undefined;
     let values: Pick<GeneratorEntry, "min" | "max" | "default">;
@@ -66,10 +68,10 @@ function generatorEntries(project: ValidatedProject): GeneratorEntry[] {
     } else {
       values = {min: UNUSED, max: UNUSED, default: valueDomain.kind === "string" ? valueDomain.default : UNUSED};
     }
-    return {...fields, ...values, address: row.address === UNUSED ? 0 : row.address, internal: row.address === UNUSED,
+    return {...fields, ...values, type, address: row.address === UNUSED ? 0 : row.address, internal: row.address === UNUSED,
       definition, bitsetDefinition, groupValidate: row.groupValidate.toLowerCase(), count, bytes, array,
       registerCount: bytes / 2,
-      enumType: C_TYPES[row.type] + (array ? "_ARRAY" : "")};
+      enumType: C_TYPES[type] + (array ? "_ARRAY" : "")};
   });
 }
 

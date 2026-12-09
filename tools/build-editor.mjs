@@ -1,9 +1,11 @@
 import {readFile, writeFile} from "node:fs/promises";
+import {renderEditorReadme} from "./render-editor-readme.mjs";
 
-const [template, script, license] = (await Promise.all([
+const [template, script, license, readme] = (await Promise.all([
   readFile(new URL("../src/editor/editor.template.html", import.meta.url), "utf8"),
   readFile(new URL("../build/editor/editor.js", import.meta.url), "utf8"),
-  readFile(new URL("../LICENSE", import.meta.url), "utf8")
+  readFile(new URL("../LICENSE", import.meta.url), "utf8"),
+  renderEditorReadme()
 ])).map(text => text.replace(/\r\n?/g, "\n"));
 const marker = "/* @editor-script */";
 const parts = template.split(marker);
@@ -18,13 +20,47 @@ const existing = await readFile(output, "utf8").catch(error => {
   throw error;
 });
 const savedDraft = existing.match(draftSlot)?.[2];
-const licenseMarker = "<!-- @license-text -->";
-if (template.split(licenseMarker).length !== 2 || !license.trim()) {
-  throw new Error("The editor template must contain one license slot and LICENSE must not be empty.");
+// Upstream assets: google/fonts@1179807583d55291a13604e30b6affd988d08bb4,
+// ofl/notosansjp and ofl/notosansmono, converted to WOFF2 with all glyphs.
+const fonts = [
+  {file: "noto-sans-jp", family: "Noto Sans JP"},
+  {file: "noto-sans-mono", family: "Noto Sans Mono"}
+];
+const fontDirectory = new URL("../src/editor/fonts/", import.meta.url);
+const fontAssets = await Promise.all(fonts.map(async font => {
+  const [woff2, license] = await Promise.all([
+    readFile(new URL(`${font.file}.woff2`, fontDirectory)),
+    readFile(new URL(`${font.file}-OFL.txt`, fontDirectory), "utf8")
+  ]);
+  if (woff2.toString("ascii", 0, 4) !== "wOF2") {
+    throw new Error(`Invalid WOFF2 file: ${font.file}`);
+  }
+  return {
+    marker: `<!-- @${font.file}-license -->`,
+    license,
+    css: `@font-face {\n  font-family: "${font.family}";\n  font-style: normal;\n` +
+      `  font-weight: 100 900;\n  font-display: swap;\n` +
+      `  src: url("data:font/woff2;base64,${woff2.toString("base64")}") format("woff2");\n}`
+  };
+}));
+const fontMarker = "/* @editor-fonts */";
+if (template.split(fontMarker).length !== 2) {
+  throw new Error("The editor template must contain one font slot.");
 }
-const escapedLicense = license.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const html = parts.join(script.trimEnd())
-  .replace(licenseMarker, () => escapedLicense)
+let html = parts.join(script.trimEnd())
+  .replace(fontMarker, () => fontAssets.map(font => font.css).join("\n"))
   .replace("<!doctype html>", "<!doctype html>\n" + banner);
+for (const {marker, license: text} of [{marker: "<!-- @license-text -->", license}, ...fontAssets]) {
+  if (template.split(marker).length !== 2 || !text.trim()) {
+    throw new Error(`Missing license text or unique template slot: ${marker}`);
+  }
+  const escaped = text.replace(/\r\n?/g, "\n").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  html = html.replace(marker, () => escaped);
+}
+const readmeMarker = "<!-- @editor-readme -->";
+if (template.split(readmeMarker).length !== 2) {
+  throw new Error("The editor template must contain one README slot.");
+}
+html = html.replace(readmeMarker, () => readme);
 await writeFile(output, savedDraft === undefined ? html :
   html.replace(draftSlot, (_, open, _empty, close) => open + savedDraft + close), "utf8");
