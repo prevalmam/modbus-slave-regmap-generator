@@ -197,7 +197,6 @@ const PARSER_HEADER = String.raw`/*
  * modbus_parser.h
  *
  *  Created on: 2025/05/22
- *      Author: 1225190
  */
 
 #ifndef MODBUSLAYER_MODBUS_PARSER_H_
