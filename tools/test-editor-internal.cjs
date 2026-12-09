@@ -150,7 +150,7 @@ function runtime(p = fixture()) {
 
 test("addressless RAM and saved fields roundtrip with schema 7 and retain named APIs", () => {
   const {files, doc} = generate();
-  assert.equal(doc.schemaVersion, 7);
+  assert.equal(doc.schemaVersion, 9);
   assert.equal(doc.registers[0].address, "-");
   assert.equal(doc.registers[0].access, "-");
   assert.deepEqual(generate(core.decodeProject(doc).project).doc, doc);
@@ -170,7 +170,7 @@ test("numeric arrays, strings, enums and bitsets also support addressless fields
   const p = core.sampleProject();
   p.registers[2].address = "-"; p.registers[2].access = "-"; p.registers[2].writeCheck = false;
   assert.equal(generate(p).doc.registers[2].valueDomain.kind, "enum");
-  p.bitsetDefs = [{id: "local_bits", label: "Local bits", width: 32, bits: [{bit: 31, id: "top", label: "Top"}]}];
+  p.bitsetDefs.push({id: "local_bits", label: "Local bits", width: 32, bits: [{bit: 31, id: "top", label: "Top"}]});
   p.registers.push({...core.draftRow({name: "private_bits", address: "-", access: "-", type: "uint32_t", nvmOffset: "-"}),
     bitsetDomain: {kind: "bitset", bitsetId: "local_bits", default: 0x80000000}});
   assert.match(generate(p).files["modbus_reg_access_slave.h"], /set_private_bits_top/);
@@ -256,17 +256,26 @@ test("the actual address input handler updates R/W and preserves input focus", (
     setSelectionRange(start, end) {this.selectionStart = start; this.selectionEnd = end;}
   }
   const input = new Input(), p = fixture(); p.registers = [p.registers[1]];
+  p.registers[0].busyReject = true;
+  p.registers[0].writeCheck = true;
   let handler, renders = 0, edits = 0;
   const element = {addEventListener: (_event, callback) => {handler = callback;}, querySelector: () => input};
   const c = vm.createContext({project: p, TABLE_FIELDS: plain(vm.runInContext("TABLE_FIELDS", core)),
-    ACCESS: ["RO", "RW", "WO"], UNUSED: "-", HTMLInputElement: Input, HTMLSelectElement: class {},
+    ACCESS: ["RO", "RW", "WO"], FLAGS: plain(vm.runInContext("FLAGS", core)),
+    UNUSED: "-", HTMLInputElement: Input, HTMLSelectElement: class {},
     isOneOf: core.isOneOf, rowIndex: () => 0, $: () => element,
     renderTable: () => renders++, recordEdit: () => edits++});
   const start = script.indexOf('$("register-body").addEventListener("input"');
   const end = script.indexOf('$("register-body").addEventListener("click"', start);
+  const ruleStart = script.indexOf("function registerFlagApplies(");
+  const ruleEnd = script.indexOf("function groupValidationDisplayLabel(", ruleStart);
+  vm.runInContext(script.slice(ruleStart, ruleEnd), c);
+  Object.assign(c, {groupValidationApplies: core.groupValidationApplies, renderGroupValidationDefs: () => {}});
   vm.runInContext(script.slice(start, end), c);
   handler({target: input});
   assert.equal(p.registers[0].address, "-"); assert.equal(p.registers[0].access, "-");
+  assert.equal(p.registers[0].busyReject, false); assert.equal(p.registers[0].writeCheck, false);
+  assert.equal(p.registers[0].updateNotify, true);
   assert.equal(input.focused, true); assert.equal(input.selectionStart, 1);
   input.value = "12"; handler({target: input});
   assert.equal(p.registers[0].address, "12"); assert.equal(p.registers[0].access, "RO");
@@ -278,11 +287,16 @@ test("current HTML saved drafts retain addressless fields and reject old drafts"
   const source = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)].find(m => !m[1].includes("application/json"))[2];
   const parse = source.slice(source.indexOf("function parseHtmlDraft("), source.indexOf("function currentHtmlDraft("));
   const c = vm.createContext({isObject: vm.runInContext("isObject", core), isList: Array.isArray, decodeEnum: core.decodeEnum,
-    decodeBitset: core.decodeBitset, TEXT_FIELDS: plain(vm.runInContext("TEXT_FIELDS", core)), FLAGS: ["updateNotify", "busyReject", "writeCheck"]});
+    decodeBitset: core.decodeBitset, decodeGroupValidationDefs: core.decodeGroupValidationDefs,
+    registerTypeFromName: core.registerTypeFromName, TEXT_FIELDS: plain(vm.runInContext("TEXT_FIELDS", core)), FLAGS: ["updateNotify", "busyReject", "writeCheck"]});
   vm.runInContext(parse, c);
-  const draft = {version: 2, sourceName: "local.json", project: plain(fixture()), enumForm: null, bitsetForm: null};
-  assert.deepEqual(plain(c.parseHtmlDraft(JSON.stringify(draft))), draft);
-  assert.throws(() => c.parseHtmlDraft(JSON.stringify({...draft, version: 1})));
+  const project = plain(fixture());
+  const draft = {version: 4, sourceName: "local.json", project: plain(project), enumForm: null, bitsetForm: null};
+  const typeNames = vm.runInContext("REGISTER_TYPE_NAMES", core);
+  draft.project.registers.forEach(row => {row.type = typeNames[row.type];});
+  assert.deepEqual(plain(c.parseHtmlDraft(JSON.stringify(draft))), {...draft, project});
+  assert.throws(() => c.parseHtmlDraft(JSON.stringify({...draft, version: 3})));
+  assert.throws(() => c.parseHtmlDraft(JSON.stringify({...draft, project})));
 });
 
 test("multi-write cursor wraps a descending table and restarts all passes and requests", () => {

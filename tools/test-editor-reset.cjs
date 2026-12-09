@@ -14,11 +14,11 @@ test("current schema roundtrip retains definitions and multiple memberships", ()
  p.resetGroupDefs.push({id: "factory", label: "Factory"});
  p.registers[0].resetGroups = ["settings", "factory"];
  const {doc} = generate(p);
- assert.equal(doc.schemaVersion, 7);
+ assert.equal(doc.schemaVersion, 9);
  const {doc: again} = generate(core.decodeProject(plain(doc)).project);
  assert.deepEqual(plain(again), plain(doc));
 });
-for (const version of [1, 2, 3, 4, 5, 6]) test("old JSON schema " + version + " is rejected", () => {
+for (const version of [1, 2, 3, 4, 5, 6, 7, 8]) test("old JSON schema " + version + " is rejected", () => {
  const {doc} = generate(draft());
  doc.schemaVersion = version;
  assert.throws(() => core.decodeProject(plain(doc)));
@@ -68,7 +68,8 @@ test("string, scalar, array, notify and guard outputs retain their contracts", (
  p.registers[0].updateNotify = true;
  p.registers[0].busyReject = true;
  p.registers[0].writeCheck = true;
- p.registers[0].groupValidate = "PAIR";
+ p.groupValidationDefs.push({id: "pair", label: "Pair"});
+ p.registers[0].groupValidate = "pair";
  const {files} = generate(p);
  const access = files["modbus_reg_access_slave.c"], parser = files["modbus_parser.c"];
  assert.match(access, /write_nvm_if_used/);

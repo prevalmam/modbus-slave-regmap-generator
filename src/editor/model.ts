@@ -1,10 +1,13 @@
 "use strict";
 
 const FORMAT = "modbus-slave-regmap";
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 9;
 const UNUSED = "-";
 const NUMERIC_TYPES = ["uint16_t", "uint32_t", "float"] as const;
 const TYPES = [...NUMERIC_TYPES, "string", "reserved"] as const;
+const REGISTER_TYPE_NAMES = {
+  uint16_t: "UINT16", uint32_t: "UINT32", float: "FLOAT32", string: "STRING", reserved: "reserved"
+} as const;
 const TYPE_BYTES = {uint16_t: 2, uint32_t: 4, float: 4, string: 1, reserved: 2};
 const ACCESS = ["RO", "RW", "WO"] as const;
 const TABLE_FIELDS = ["address", "name", "type", "length", "access", "min", "max", "default", "nvmOffset"] as const;
@@ -16,6 +19,7 @@ const TEXT_FIELDS = [...TABLE_FIELDS, ...DETAIL_TEXT_FIELDS] as const;
 type Unused = typeof UNUSED;
 type NumericType = typeof NUMERIC_TYPES[number];
 type RegisterType = typeof TYPES[number];
+type RegisterTypeName = typeof REGISTER_TYPE_NAMES[RegisterType];
 type RegisterAccess = typeof ACCESS[number];
 type TableField = typeof TABLE_FIELDS[number];
 type RegisterFlags = Record<typeof FLAGS[number], boolean>;
@@ -26,6 +30,7 @@ type RegisterBit = {bit: number; id: string; label: string};
 type BitsetDefinition = {id: string; label: string; width: 16 | 32; bits: RegisterBit[]};
 type BitsetDomain = {kind: "bitset"; bitsetId: string; default: number};
 type ResetGroupDefinition = {id: string; label: string};
+type GroupValidationDefinition = {id: string; label: string};
 type EnumDomain = {kind: "enum"; enumId: string; defaultMemberId: string};
 type ValueDomain = EnumDomain | BitsetDomain | {kind: "range"; min: number; max: number; default: number} |
   {kind: "string"; default: string} | {kind: "reserved"};
@@ -40,6 +45,7 @@ type DraftProject = {
   enums: RegisterEnum[];
   bitsetDefs: BitsetDefinition[];
   resetGroupDefs: ResetGroupDefinition[];
+  groupValidationDefs: GroupValidationDefinition[];
   registers: DraftRegister[];
 };
 type RegisterDefinition = RegisterFlags & RegisterNotes & {
@@ -61,7 +67,8 @@ type RegmapDocument = {
   enums: RegisterEnum[];
   bitsetDefs: BitsetDefinition[];
   resetGroupDefs: ResetGroupDefinition[];
-  registers: RegisterDefinition[];
+  groupValidationDefs: GroupValidationDefinition[];
+  registers: (Omit<RegisterDefinition, "type"> & {type: RegisterTypeName})[];
 };
 type ValidatedProject = {documentValue: RegmapDocument; counts: number[]};
 type Issue = {text: string; row: number | null; field: string};
@@ -147,42 +154,94 @@ function draftRow(data: Record<string, unknown> = {}): DraftRegister {
 }
 
 function sampleProject(): DraftProject {
+  const statusBits: RegisterBit[] = [
+    {bit: 0, id: "running", label: "運転中"},
+    {bit: 1, id: "alarm", label: "警報"},
+    {bit: 2, id: "warning", label: "注意"},
+    {bit: 3, id: "ready", label: "運転準備完了"},
+    {bit: 4, id: "remote_control", label: "遠隔操作"},
+    {bit: 5, id: "manual_mode", label: "手動モード"},
+    {bit: 6, id: "interlock", label: "インターロック作動"},
+    {bit: 7, id: "maintenance", label: "メンテナンス中"},
+    {bit: 8, id: "communication_error", label: "通信異常"},
+    {bit: 9, id: "sensor_error", label: "センサー異常"},
+    {bit: 10, id: "over_range", label: "測定値上限超過"},
+    {bit: 11, id: "under_range", label: "測定値下限超過"},
+    {bit: 12, id: "output_hold", label: "出力保持中"},
+    {bit: 13, id: "calibrating", label: "校正中"},
+    {bit: 14, id: "write_pending", label: "設定保存待ち"},
+    {bit: 15, id: "self_test_complete", label: "自己診断完了"}
+  ];
+  const extendedStatusBits: RegisterBit[] = [
+    ...statusBits.map(bit => ({...bit})),
+    {bit: 16, id: "logging", label: "ログ記録中"},
+    {bit: 17, id: "configuration_changed", label: "設定変更あり"},
+    {bit: 18, id: "backup_power", label: "予備電源使用中"},
+    {bit: 19, id: "clock_synchronized", label: "時刻同期済み"},
+    {bit: 20, id: "external_interlock", label: "外部機器からのインターロック作動"},
+    {bit: 21, id: "remote_update", label: "遠隔更新中"},
+    {bit: 22, id: "diagnostics", label: "診断実行中"},
+    {bit: 23, id: "recovery_mode", label: "復旧モード"},
+    {bit: 24, id: "internal_temperature_high", label: "内部温度が動作保証範囲の上限を超過"},
+    {bit: 25, id: "memory_error", label: "設定メモリー異常"},
+    {bit: 26, id: "output_protection", label: "出力保護作動中"},
+    {bit: 27, id: "input_disconnected", label: "入力断線"},
+    {bit: 28, id: "communication_recovered", label: "通信復旧済み"},
+    {bit: 29, id: "configuration_restored", label: "設定復元完了"},
+    {bit: 30, id: "reset_requested", label: "初期化要求あり"},
+    {bit: 31, id: "status_valid", label: "状態データ有効"}
+  ];
+  const dateTimeOptions = {nvmOffset: UNUSED, updateNotify: true, busyReject: true, groupValidate: "date_time"};
   return {
     config: {nvmSize: "256"},
-    bitsetDefs: [],
+    bitsetDefs: [
+      {id: "system_status_bits", label: "動作フラグ", width: 16, bits: statusBits},
+      {id: "system_status_extended_bits", label: "拡張動作フラグ", width: 32, bits: extendedStatusBits}
+    ],
     resetGroupDefs: [{id: "settings", label: "設定の初期化"}],
+    groupValidationDefs: [
+      {id: "limit_pair", label: "上下限の整合"},
+      {id: dateTimeOptions.groupValidate, label: "日時設定"}
+    ],
     lengthDefs: [{name: "NAME_LEN", length: "12"}],
     enums: [{
-      id: "modbus_parity", label: "Modbusパリティ", members: [
+      id: "modbus_operation_request", label: "操作要求", members: [
         {id: "none", value: 0, label: "なし"},
-        {id: "odd", value: 1, label: "奇数"},
-        {id: "even", value: 2, label: "偶数"}
-      ]
-    }, {
-      id: "modbus_operation_status", label: "運転状態", members: [
-        {id: "init", value: 0, label: "初期化"},
-        {id: "meas", value: 1, label: "測定"},
-        {id: "stby", value: 2, label: "待機"},
-        {id: "wash", value: 3, label: "洗浄"},
-        {id: "cal", value: 4, label: "校正"},
-        {id: "manual_cal", value: 5, label: "手動校正"}
+        {id: "start", value: 1, label: "開始"},
+        {id: "stop", value: 2, label: "停止"}
       ]
     }],
     registers: [
       draftRow({address: 0, name: "Measurement", type: "float", access: "RO",
-        min: -100, max: 100, default: 0, nvmOffset: UNUSED, summary: "測定値の表示例"}),
+        min: -100.25, max: 100.5, default: 1.125, nvmOffset: UNUSED, summary: "測定値の表示例"}),
       draftRow({address: 32, name: "DeviceName", type: "string", access: "RO",
         length: "NAME_LEN", min: UNUSED, max: UNUSED, default: "MODBUS DEMO", nvmOffset: UNUSED}),
-      {...draftRow({address: 56, name: "OperationStatus", max: 5, nvmOffset: UNUSED,
-        updateNotify: true, writeCheck: true, summary: "運転状態の書き込み判定例"}),
-        enumDomain: {kind: "enum", enumId: "modbus_operation_status", defaultMemberId: "init"}},
-      draftRow({address: 106, name: "ModbusBaudrate", max: 2, default: 1, nvmOffset: "0x000C",
-        updateNotify: true, groupValidate: "serial_settings", summary: "通信速度の設定例", resetGroups: ["settings"]}),
-      {...draftRow({address: 107, name: "ModbusParityBit", max: 2, nvmOffset: "0x000E",
-        updateNotify: true, groupValidate: "serial_settings", summary: "パリティの設定例", resetGroups: ["settings"]}),
-        enumDomain: {kind: "enum", enumId: "modbus_parity", defaultMemberId: "none"}},
+      {...draftRow({address: 64, name: "OperationRequest", max: 2, nvmOffset: UNUSED,
+        updateNotify: true, writeCheck: true, summary: "操作要求の書き込み判定例"}),
+        enumDomain: {kind: "enum", enumId: "modbus_operation_request", defaultMemberId: "none"}},
+      draftRow({address: 106, name: "LowerLimit", max: 100, default: 20, nvmOffset: "0x000C",
+        updateNotify: true, groupValidate: "limit_pair", summary: "下限値の設定例", resetGroups: ["settings"]}),
+      draftRow({address: 107, name: "UpperLimit", max: 100, default: 80, nvmOffset: "0x000E",
+        updateNotify: true, groupValidate: "limit_pair", summary: "上限値の設定例", resetGroups: ["settings"]}),
       draftRow({address: 108, name: "reserved_108", type: "reserved", length: 2,
-        access: UNUSED, min: UNUSED, max: UNUSED, default: UNUSED, nvmOffset: UNUSED})
+        access: UNUSED, min: UNUSED, max: UNUSED, default: UNUSED, nvmOffset: UNUSED}),
+      {...draftRow({address: 110, name: "SystemFlags", default: "0x0001", nvmOffset: UNUSED, summary: "ビット定義の例"}),
+        bitsetDomain: {kind: "bitset", bitsetId: "system_status_bits", default: 1}},
+      {...draftRow({address: 112, name: "SystemFlags32", type: "uint32_t",
+        default: "0x80010001", max: 0xffffffff, nvmOffset: UNUSED, summary: "32ビットのビット定義の例"}),
+        bitsetDomain: {kind: "bitset", bitsetId: "system_status_extended_bits", default: 0x80010001}},
+      draftRow({...dateTimeOptions, address: 120, name: "DateTimeYear", min: 2000, max: 2099, default: 2000, summary: "年"}),
+      draftRow({...dateTimeOptions, address: 121, name: "DateTimeMonth", min: 1, max: 12, default: 1, summary: "月"}),
+      draftRow({...dateTimeOptions, address: 122, name: "DateTimeDay", min: 1, max: 31, default: 1, summary: "日"}),
+      draftRow({...dateTimeOptions, address: 123, name: "DateTimeHour", max: 23, summary: "時"}),
+      draftRow({...dateTimeOptions, address: 124, name: "DateTimeMinute", max: 59, summary: "分"}),
+      draftRow({...dateTimeOptions, address: 125, name: "DateTimeSecond", max: 59, summary: "秒"}),
+      draftRow({address: 126, name: "ChannelOffsets", type: "float", length: 4, min: -10, max: 10,
+        nvmOffset: UNUSED, summary: "4要素の数値配列の例"}),
+      draftRow({address: 134, name: "ClearRequest", access: "WO", max: 1,
+        nvmOffset: UNUSED, updateNotify: true, summary: "書き込み専用のクリア要求の例"}),
+      draftRow({address: UNUSED, name: "InternalCounter", type: "uint32_t", access: UNUSED,
+        max: 0xffffffff, nvmOffset: UNUSED, summary: "内部専用のカウンタ例"})
     ]
   };
 }
@@ -262,11 +321,32 @@ function decodeBitset(value: unknown, invalid: string): BitsetDefinition {
   })};
 }
 
+function decodeGroupValidationDefs(value: unknown, invalid: string): GroupValidationDefinition[] {
+  if (!isList(value)) throw Error(invalid);
+  return value.map(group => {
+    if (!isObject(group) || typeof group.id !== "string" || typeof group.label !== "string") throw Error(invalid);
+    return {id: group.id, label: group.label};
+  });
+}
+
+function isGroupValidationId(id: string) {
+  return isName(id) && id === id.toLowerCase();
+}
+
+function groupValidationApplies(row: DraftRegister) {
+  return row.type !== "reserved" && row.address.trim() !== UNUSED;
+}
+
+function registerTypeFromName(name: unknown): RegisterType | undefined {
+  return TYPES.find(type => REGISTER_TYPE_NAMES[type] === name);
+}
+
 function importTableRow(row: unknown): DraftRegister {
   if (!isObject(row) || !Object.hasOwn(row, "Reg_Addr") || !Object.hasOwn(row, "VarName")) {
     throw Error("RegisterTableのレジスタ行を読み取れません。");
   }
-  const type = typeof row.Type === "string" && /^char$/i.test(row.Type) ? "string" : row.Type;
+  const type = registerTypeFromName(row.Type);
+  if (!type) throw Error("RegisterTableの型を確認してください。");
   const isString = type === "string";
   let initial = row.Default;
   if (isString && initial === "-") initial = "";
@@ -290,14 +370,15 @@ function decodeProject(input: unknown): {project: DraftProject; hint: string} {
   const documentValue = isObject(input) ? input : {};
   const {source, rows} = documentValue;
   if (isObject(source) && source.sheet === "RegisterTable" && isList(rows)) {
+    if (documentValue.schema_version !== 2) throw Error("schema_version 2 のRegisterTable.jsonを選んでください。");
     return {
-      project: {config: {nvmSize: ""}, lengthDefs: [], enums: [], bitsetDefs: [], resetGroupDefs: [],
+      project: {config: {nvmSize: ""}, lengthDefs: [], enums: [], bitsetDefs: [], resetGroupDefs: [], groupValidationDefs: [],
         registers: rows.map(importTableRow)},
       hint: "レジスタ表を読み込みました。NVMサイズを入力してください。"
     };
   }
   const {format, schemaVersion, config, lengthDefs, registers, enums, resetGroupDefs, bitsetDefs} = documentValue;
-  const invalid = "このエディターで保存したJSON、またはRegisterTable.jsonを選んでください。";
+  const invalid = `schemaVersion ${SCHEMA_VERSION} の定義JSON、またはRegisterTable.jsonを選んでください。`;
   const fields = [...TABLE_FIELDS.filter(field =>
     (field !== "min" && field !== "max" && field !== "default")), ...FLAGS, ...DETAIL_TEXT_FIELDS];
   if (format !== FORMAT || schemaVersion !== SCHEMA_VERSION || !isObject(config) ||
@@ -317,6 +398,7 @@ function decodeProject(input: unknown): {project: DraftProject; hint: string} {
     enums: definitions,
     bitsetDefs: bitsetDefs.map(value => decodeBitset(value, invalid)),
     resetGroupDefs: (resetGroupDefs as ResetGroupDefinition[]).map(group => ({...group})),
+    groupValidationDefs: decodeGroupValidationDefs(documentValue.groupValidationDefs, invalid),
     lengthDefs: lengthDefs.map(row => {
       if (!isObject(row) || typeof row.name !== "string" || !isScalar(row.length)) throw Error(invalid);
       return {name: row.name, length: scalarText(row.length)};
@@ -324,25 +406,26 @@ function decodeProject(input: unknown): {project: DraftProject; hint: string} {
     registers: registers.map(row => {
       if (!isObject(row) || !fields.every(key => Object.hasOwn(row, key))) throw Error(invalid);
       if (!isList(row.resetGroups) || !row.resetGroups.every(id => typeof id === "string")) throw Error(invalid);
+      const type = registerTypeFromName(row.type);
       const domain = row.valueDomain;
-      if (!isObject(domain)) throw Error(invalid);
+      if (!type || !isObject(domain)) throw Error(invalid);
       if (domain.kind === "bitset" && typeof domain.bitsetId === "string" && typeof domain.default === "number") {
-        return {...draftRow({...row, min: 0, max: row.type === "uint32_t" ? 4294967295 : 65535, default: domain.default}),
+        return {...draftRow({...row, type, min: 0, max: type === "uint32_t" ? 4294967295 : 65535, default: domain.default}),
           bitsetDomain: {kind: "bitset", bitsetId: domain.bitsetId, default: domain.default}};
       }
       if (domain.kind === "enum" && typeof domain.enumId === "string" && typeof domain.defaultMemberId === "string") {
         const definition = definitions.find(item => item.id === domain.enumId);
         const range = definition ? enumRange(definition, domain.defaultMemberId) : null;
-        return {...draftRow({...row, ...range}), enumDomain: {kind: "enum", enumId: domain.enumId,
+        return {...draftRow({...row, type, ...range}), enumDomain: {kind: "enum", enumId: domain.enumId,
           defaultMemberId: domain.defaultMemberId}};
       }
-      if (row.type === "string" && domain.kind === "string" && typeof domain.default === "string") {
-        return draftRow({...row, default: domain.default});
+      if (type === "string" && domain.kind === "string" && typeof domain.default === "string") {
+        return draftRow({...row, type, default: domain.default});
       }
-      if (row.type === "reserved" && domain.kind === "reserved") return draftRow(row);
-      if (isOneOf(NUMERIC_TYPES, row.type) && domain.kind === "range" && typeof domain.min === "number" &&
+      if (type === "reserved" && domain.kind === "reserved") return draftRow({...row, type});
+      if (isOneOf(NUMERIC_TYPES, type) && domain.kind === "range" && typeof domain.min === "number" &&
           typeof domain.max === "number" && typeof domain.default === "number") {
-        return draftRow({...row, min: domain.min, max: domain.max, default: domain.default});
+        return draftRow({...row, type, min: domain.min, max: domain.max, default: domain.default});
       }
       throw Error(invalid);
     })
@@ -373,6 +456,13 @@ function inspectProject(project: DraftProject): Inspection {
     if (!ENUM_ID.test(group.id) || !group.label) issue("初期化グループのIDと表示名を確認してください。");
     if (group.id === "count" || resetIds.has(group.id)) issue("初期化グループIDが重複または予約名です: " + group.id);
     resetIds.add(group.id);
+  }
+  const groupValidationDefs = project.groupValidationDefs.map(group => ({id: group.id.trim(), label: group.label.trim()}));
+  const validationIds = new Set<string>();
+  for (const group of groupValidationDefs) {
+    if (!isGroupValidationId(group.id) || !group.label) issue("グループ検証のIDと表示名を確認してください。");
+    if (validationIds.has(group.id)) issue("グループ検証IDが重複しています: " + group.id);
+    validationIds.add(group.id);
   }
   project.lengthDefs.forEach((entry, index) => {
     const name = entry.name.trim();
@@ -445,7 +535,7 @@ function inspectProject(project: DraftProject): Inspection {
   }
 
   const names = new Set<string>();
-  const enumGroups = new Set<string>();
+  const activeValidationGroups = new Set<string>();
   const addressRanges: MemoryRange[] = [], nvmRanges: MemoryRange[] = [];
   const counts: Inspection["counts"] = [];
   const registerCounts: number[] = [];
@@ -489,23 +579,23 @@ function inspectProject(project: DraftProject): Inspection {
 
     const access = reserved || internal ? UNUSED : isOneOf(ACCESS, row.access) ? row.access : null;
     if (access === null) fail("access", "アクセス権限を選んでください。");
-    if (!reserved && access === "RO" && (row.busyReject || row.writeCheck)) {
-      fail("detail", "Rの行ではBUSY拒否と書き込み判定を解除してください。");
+    if (!reserved && (access === "RO" || internal)) {
+      const reason = internal ? "内部専用の行" : "Rの行";
+      if (row.busyReject) fail("busyReject", reason + "ではBUSY拒否を解除してください。");
+      if (row.writeCheck) fail("writeCheck", reason + "では書き込み判定を解除してください。");
     }
     const groupValidate = reserved ? UNUSED : row.groupValidate.trim();
-    if (internal && (row.busyReject || row.writeCheck || groupValidate !== UNUSED)) {
-      fail("detail", "内部専用では通信向けのBUSY・書込み判定・グループ検証を解除してください。");
+    if (internal && groupValidate !== UNUSED) {
+      fail("groupValidate", "内部専用の行ではグループ検証を解除してください。");
     }
-    if (groupValidate !== UNUSED && !isName(groupValidate)) {
-      fail("detail", "グループ検証名を指定してください。使わない場合は - を入力します。");
-    }
-    if (groupValidate !== UNUSED && isName(groupValidate)) {
-      const group = groupValidate.toLowerCase();
-      const symbol = groupAfterType(group);
-      if (!enumGroups.has(group) && enumSymbols.has(symbol)) {
-        fail("detail", "生成するC識別子 " + symbol + " が重複しています。");
+    if (groupValidate !== UNUSED) {
+      if (!validationIds.has(groupValidate)) fail("groupValidate", "登録済みのグループ検証を選択してください: " + groupValidate);
+      if (!activeValidationGroups.has(groupValidate)) {
+        for (const symbol of [groupAfterType(groupValidate), "modbus_user_group_validate_" + groupValidate]) {
+          if (bitApiSymbols.has(symbol)) fail("groupValidate", "生成するC識別子 " + symbol + " が重複しています。");
+        }
+        activeValidationGroups.add(groupValidate);
       }
-      enumGroups.add(group);
     }
     for (const key of NOTES) {
       if (row[key].trim() === "") {
@@ -616,7 +706,8 @@ function inspectProject(project: DraftProject): Inspection {
   }
   const documentValue: RegmapDocument = {
     format: FORMAT, schemaVersion: SCHEMA_VERSION, config: {nvmSize},
-    lengthDefs, enums: project.enums, bitsetDefs: project.bitsetDefs ?? [], resetGroupDefs, registers
+    lengthDefs, enums: project.enums, bitsetDefs: project.bitsetDefs ?? [], resetGroupDefs, groupValidationDefs,
+    registers: registers.map(row => ({...row, type: REGISTER_TYPE_NAMES[row.type]}))
   };
   return {errors, warnings, counts, validated: {documentValue, counts: registerCounts}};
 }

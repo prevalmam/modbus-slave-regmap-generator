@@ -1,5 +1,5 @@
-type EditorTab = "register" | "enum" | "bitset" | "length" | "reset-group";
-const editorTabs: readonly EditorTab[] = ["register", "enum", "bitset", "length", "reset-group"];
+type EditorTab = "register" | "enum" | "bitset" | "length" | "group-validation" | "reset-group" | "readme";
+const editorTabs: readonly EditorTab[] = ["register", "enum", "bitset", "length", "group-validation", "reset-group", "readme"];
 
 function showEditorTab(active: EditorTab) {
   for (const name of editorTabs) {
@@ -8,7 +8,6 @@ function showEditorTab(active: EditorTab) {
     tab.tabIndex = name === active ? 0 : -1;
     $(name + "-panel").hidden = name !== active;
   }
-  $("register-actions").hidden = active !== "register";
 }
 
 for (const name of editorTabs) {
@@ -166,6 +165,7 @@ const detailDefault = $("enum-detail-default", HTMLSelectElement);
 function renderEnumDetailMembers(defaultId = "") {
   const definition = project.enums.find(item => item.id === detailEnum.value);
   detailDefault.disabled = !definition;
+  setDetailControlTip(detailDefault, detailDefault.disabled ? "列挙型を選ぶと、初期値を指定できます。" : "");
   detailDefault.replaceChildren(new Option("初期値を選択", "", true, true),
     ...(definition?.members.map(member => new Option(member.label + "（" + member.value + "）", member.id)) ?? []));
   if (definition?.members.some(member => member.id === defaultId)) detailDefault.value = defaultId;
@@ -186,9 +186,16 @@ function supportsEnum(row: DraftRegister) {
 function openEnumDetail(row: DraftRegister) {
   const selection = row.enumDomain;
   const eligible = supportsEnum(row);
-  $("enum-detail").hidden = !eligible && !selection && !supportsBitset(row) && !row.bitsetDomain;
+  const bitsetEligible = supportsBitset(row);
+  $("open-detail-enum").hidden = !eligible && !selection;
+  $("open-detail-bitset").hidden = !bitsetEligible && !row.bitsetDomain;
+  $("enum-detail").hidden = !eligible && !selection && !bitsetEligible && !row.bitsetDomain;
   detailKind.options[1].disabled = !eligible;
-  detailKind.options[2].disabled = !supportsBitset(row);
+  detailKind.options[2].disabled = !bitsetEligible;
+  const unavailableModes = [];
+  if (!eligible) unavailableModes.push("列挙型を選べるのは、配列長が1の uint16_t です。");
+  if (!bitsetEligible) unavailableModes.push("ビット定義を選べるのは、配列長が1の uint16_t・uint32_t です。");
+  setDetailControlTip(detailKind, unavailableModes.join(" "));
   detailKind.value = selection ? "enum" : row.bitsetDomain ? "bitset" : "range";
   detailEnum.replaceChildren(new Option("列挙型を選択", "", true, true),
     ...project.enums.map(definition => new Option(definition.label, definition.id)));

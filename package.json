@@ -7,6 +7,7 @@
     "test": "node --test tools/test-editor-*.cjs"
   },
   "devDependencies": {
+    "markdown-it": "14.3.3",
     "typescript": "5.9.3"
   }
 }

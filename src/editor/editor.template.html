@@ -4,316 +4,690 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Modbus レジスタマップエディター</title>
+<style id="editor-fonts">
+/* @editor-fonts */
+</style>
 <style>
 :root {
-  color-scheme: light; --navy: #10243a; --ink: #172b3e; --muted: #54697c;
-  --paper: #f2f6f9; --line: #dbe4ec; --accent: #0d6559; --accent-hover: #094e45;
-  --soft: #e5f3ef; --white: #fff; --error: #9b2f24;
-  font: 14px/1.55 "Segoe UI", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
+  color-scheme: light;
+  --white: #FFFFFF;
+  --ink: #1A202C;
+  --muted: #737373;
+  --attention: #F5C400;
+  --error: #C62828;
+  --line: color-mix(in srgb, var(--muted) 32%, var(--white));
+  --body-font: "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
+  --mono-font: "Noto Sans Mono", "Noto Sans JP", Consolas, monospace;
+  --text-small: 12px;
+  --text-normal: 14px;
+  --text-title: 20px;
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-16: 16px;
+  --space-32: 32px;
+  --control-height: 36px;
+  --control-height-compact: 30px;
+  --control-radius: 4px;
+  --control-border: 1px solid var(--muted);
+  --page-inset: var(--space-32);
+  font: var(--text-normal)/1.5 var(--body-font);
 }
 * { box-sizing: border-box; }
 html { overflow: hidden; }
 body {
   display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden;
-  margin: 0; background: var(--paper); color: var(--ink);
+  margin: 0; background: var(--white); color: var(--ink);
 }
-button, input, select, textarea { font: inherit; }
+button, input, select, textarea {
+  font: inherit; border-radius: var(--control-radius);
+  background: var(--white); color: var(--ink);
+}
 button, select { cursor: pointer; }
-button { min-height: 36px; }
-button, input, select, textarea { border: 1px solid #b9c9d7; border-radius: 7px; background: white; color: var(--ink); }
-button { padding: .47rem .78rem; font-weight: 650; white-space: nowrap; }
-button:hover { background: #eef4f8; border-color: #8197a9; }
+button {
+  min-height: var(--control-height); padding: var(--space-4) var(--space-8);
+  border: var(--control-border); font-weight: 650; white-space: nowrap;
+}
+button:hover:not(:disabled) { background: var(--ink); border-color: var(--ink); color: var(--white); }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
-  outline: 2px solid #16857a; outline-offset: 2px;
+  outline: 2px solid var(--ink); outline-offset: 2px;
 }
-button:disabled { cursor: default; opacity: .55; }
-button.primary { color: white; background: var(--accent); border-color: var(--accent); }
-button.primary:hover { background: var(--accent-hover); }
+button:disabled, input:disabled, select:disabled, textarea:disabled {
+  cursor: default; color: var(--muted);
+}
+button:disabled { border-style: dashed; }
+button.primary:not(:disabled) { color: var(--white); background: var(--ink); border-color: var(--ink); }
+button.primary:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 2px; }
 button.plain { background: transparent; border-color: transparent; color: var(--muted); }
-button.danger { color: var(--error); }
-button.small { min-height: 30px; padding: .22rem .55rem; }
-input, select, textarea { min-width: 0; padding: .36rem .48rem; }
-input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--accent); margin: 0; }
-input:disabled { background: #f2f5f7; color: #657a8a; border-color: #e1e8ee; }
-input[aria-invalid="true"], select[aria-invalid="true"] { border-color: #bd564a; background: #fff6f4; }
-code, .mono, td input, td select { font-family: "Cascadia Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
+button.plain:hover:not(:disabled) {
+  background: transparent; border-color: transparent; color: var(--ink); text-decoration: underline;
+}
+button.danger:not(:disabled) { color: var(--error); border-color: var(--error); }
+button.danger:hover:not(:disabled) { background: var(--error); color: var(--white); }
+button.small { min-height: var(--control-height-compact); }
+input, select, textarea { min-width: 0; padding: var(--space-4) var(--space-8); border: 0; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--ink); margin: 0; }
+@media (hover: hover) {
+  :is(input, select, textarea):enabled:not([readonly]):hover {
+    cursor: pointer; background-color: var(--ink); color: var(--white);
+  }
+  :is(input, textarea):read-write:focus:hover { cursor: text; }
+  :is(input, textarea):read-write:hover::placeholder { color: inherit; }
+  select:enabled:hover option { background-color: var(--white); color: var(--ink); }
+  select:enabled:hover option:disabled { color: var(--muted); }
+  :is(input, select)[aria-invalid="true"]:enabled:not([readonly]):hover { background-color: var(--error); }
+  input[type="checkbox"]:enabled:hover { box-shadow: 0 0 0 var(--space-4) var(--attention); }
+}
+input[aria-invalid="true"], select[aria-invalid="true"] { color: var(--error); }
+code, #code, .mono,
+#bitset-id, [data-detail="spec"],
+.registers input[data-field], .registers select[data-field], #length-body input, #reset-group-body [data-field="id"],
+[data-member="id"], [data-member="value"], [data-bit="bit"], [data-bit="id"] {
+  font-family: var(--mono-font); font-variant-numeric: tabular-nums;
+}
 [hidden] { display: none !important; }
-.wrap { max-width: 1520px; margin: auto; padding-inline: clamp(16px, 3vw, 46px); }
-.top { flex: none; background: var(--navy); color: #e9f5f4; }
-.top .wrap { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.brand { display: flex; align-items: center; gap: 11px; }
-.brand-mark { width: 32px; height: 32px; display: grid; place-items: center; background: #194b53; border-radius: 8px; color: #c0f5e5; }
-.brand-mark svg { width: 20px; height: 20px; }
-.brand strong { font-size: 1.07rem; letter-spacing: .015em; }
-.top .local { color: #b9cbd9; font-size: .87rem; }
-.top button { background: #203a52; border-color: #567189; color: #f3f8fc; }
-.top button:hover { background: #2a4a65; }
-.top .html-actions { justify-content: flex-end; }
-.top #save-html { background: var(--accent); border-color: #57a79b; position: relative; overflow: hidden; }
-.top #save-html:hover { background: var(--accent-hover); }
-#save-html:not(:disabled) { box-shadow: 0 0 0 3px #c0f5e545; }
-#save-html:not(:disabled)::after {
-  content: ""; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(110deg, transparent 34%, #ffffff66 49%, transparent 63%);
-  transform: translateX(-72%); animation: save-shine 1.4s linear infinite;
+.wrap { max-width: 1520px; margin: auto; padding-inline: var(--page-inset); }
+#save-html:not(:disabled) {
+  background: var(--attention); color: var(--ink); border-color: var(--attention);
 }
-@keyframes save-shine {
-  0% { transform: translateX(-72%); }
-  100% { transform: translateX(72%); }
-}
-@media (prefers-reduced-motion: reduce) {
-  #save-html:not(:disabled)::after { animation: none; }
-}
-#html-save-state { color: #c0f5e5; font-size: .83rem; white-space: nowrap; }
-#html-save-state[data-dirty="true"] { color: #ffe0ab; }
-#html-save-message { margin: 0 0 8px; color: var(--accent); overflow-wrap: anywhere; }
+#save-html:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 2px; }
+#html-save-state { color: var(--muted); font-size: var(--text-small); white-space: nowrap; min-width: 4em; text-align: end; }
+#html-save-state[data-dirty="true"] { color: var(--ink); font-weight: 650; }
+#html-save-message { margin: 0 0 var(--space-8); overflow-wrap: anywhere; }
 #html-save-message:empty, #html-unsaved-message:empty { display: none; }
 #html-save-message.error, #html-unsaved-message.error { color: var(--error); }
 #html-folder-path { display: block; overflow-wrap: anywhere; user-select: all; }
 main.wrap {
   display: flex; flex-direction: column; flex: 1; min-height: 0; width: 100%;
-  margin-block: 0; padding-block: 29px 22px;
+  margin-block: 0; padding-block: var(--space-16);
 }
 .intro, .config, .notice { flex: none; }
-.intro { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 14px 24px; margin-bottom: 19px; }
-.intro h1 { font-size: clamp(1.8rem, 3vw, 2.55rem); line-height: 1.2; letter-spacing: -.045em; margin: 5px 0 7px; }
+.intro {
+  display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap;
+  gap: var(--space-8) var(--space-16); margin-bottom: var(--space-16);
+}
+.intro-title { flex: 1 1 32ch; min-width: 0; }
+.intro h1 { font-size: var(--text-title); line-height: 1.3; margin: 0 0 var(--space-4); }
 .intro p { margin: 0; color: var(--muted); }
-.eyebrow { display: flex; gap: 8px; align-items: center; color: var(--accent); font-size: .78rem; font-weight: 750; letter-spacing: .12em; }
-.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.editor-tabs { display: flex; flex: none; gap: 6px; overflow-x: auto; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
-.editor-tabs button { flex: none; border-radius: 7px 7px 0 0; border-color: transparent; background: transparent; color: var(--muted); }
-.editor-tabs button[aria-selected="true"] { background: white; border-color: var(--line); border-bottom-color: var(--accent); color: var(--accent); }
+.intro-actions { display: grid; gap: var(--space-4); justify-items: end; min-width: 0; }
+.intro-actions .actions { justify-content: flex-end; }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8); }
+.editor-tabs {
+  display: flex; flex: none; gap: var(--space-4); overflow-x: auto;
+  border-bottom: 1px solid var(--line); margin-bottom: var(--space-8);
+}
+.editor-tabs button { flex: none; border-radius: 4px 4px 0 0; border-color: transparent; color: var(--muted); }
+.editor-tabs button:focus-visible { outline-offset: -3px; }
+.editor-tabs button[aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: var(--white); }
+.editor-tabs button[aria-selected="true"]:focus-visible { outline-color: var(--white); }
+.editor-tabs button:hover:not(:disabled):focus-visible { outline-color: var(--white); }
 .editor-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.config { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; background: white; border: 1px solid var(--line); border-radius: 10px; padding: 12px 15px; margin-bottom: 16px; }
-.config label { display: flex; align-items: center; gap: 7px; font-size: .91rem; font-weight: 650; }
-.config input { width: 81px; }
-.config .origin { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; margin-left: auto; color: var(--muted); }
-.badge { display: inline-block; font-size: .83rem; font-weight: 700; border-radius: 5px; padding: 2px 8px; background: var(--soft); color: #15594e; overflow-wrap: anywhere; }
+#readme-panel { display: block; overflow: auto; padding: var(--space-16); }
+.readme-article { max-inline-size: 1190px; margin-inline: auto; font-size: 16px; line-height: 1.75; overflow-wrap: anywhere; }
+.readme-article :is(h1, h2, h3, h4) { line-height: 1.25; }
+.readme-article h1 { font-size: 2em; margin: 0 0 var(--space-16); }
+.readme-article h2 {
+  margin: var(--space-32) 0 var(--space-8); padding-block-end: var(--space-4);
+  border-bottom: 1px solid var(--line); font-size: 1.75em;
+}
+.readme-article :is(h3, h4) { margin: var(--space-16) 0 var(--space-8); }
+.readme-article h3 { font-size: 1.5em; }
+.readme-article h4 { font-size: 1.375em; }
+.readme-article p { margin: 0 0 var(--space-8); }
+.readme-article a { color: var(--ink); text-underline-offset: 2px; }
+.readme-article :is(a, h2):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.readme-article :is(h2, a[id]) { scroll-margin-block-start: var(--space-16); }
+.readme-contents h2 { margin-block-start: 0; font-size: 1em; }
+.readme-contents ul { columns: 2 18em; margin-block: var(--space-8) var(--space-16); padding-inline-start: var(--space-16); }
+.readme-article img { display: block; max-inline-size: 100%; block-size: auto; margin-block: var(--space-16); }
+.readme-article pre {
+  overflow: auto; margin-block: var(--space-16); padding: var(--space-8) var(--space-16);
+  border: 1px solid var(--line); border-radius: var(--control-radius); line-height: 1.5;
+}
+.readme-article table { display: block; width: max-content; max-inline-size: 100%; overflow: auto; margin-block: var(--space-16); }
+.readme-article :is(th, td) { padding: var(--space-4) var(--space-8); text-align: start; }
+.readme-article th { position: static; }
+#register-panel, #detail-dialog { --flag-badge-size: 16px; }
+#register-panel { width: fit-content; max-width: 100%; margin-inline: auto; }
+.config {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-16);
+  padding: var(--space-8) var(--space-16); margin-bottom: var(--space-16);
+}
+.config label { display: flex; align-items: center; gap: var(--space-4); font-weight: 650; }
+#nvm-size { width: calc(6ch + 2 * var(--space-8) + 2px); }
+.config .origin { display: flex; gap: var(--space-4); flex-wrap: wrap; align-items: center; margin-left: auto; color: var(--muted); }
+.badge {
+  display: inline-block; font-size: var(--text-small); font-weight: 700; border-radius: 4px;
+  padding: var(--space-2) var(--space-8); background: var(--ink); color: var(--white); overflow-wrap: anywhere;
+}
 .card {
   display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0;
-  border: 1px solid var(--line); border-radius: 11px; overflow: hidden;
-  background: white; box-shadow: 0 2px 5px #132d4210;
+  overflow: hidden;
 }
 .toolbar, .table-foot { flex: none; }
-.toolbar { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 9px 20px; padding: 12px 15px; }
-.toolbar h2 { font-size: 1.2rem; margin: 0; }
-.toolbar h2 span { margin-left: 7px; font-weight: 500; font-size: .84rem; color: var(--muted); }
+.toolbar, .table-foot {
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between;
+  gap: var(--space-8) var(--space-16); padding: var(--space-8) var(--space-16);
+}
+.toolbar h2, .enum-intro h2 { font-size: var(--text-normal); margin: 0; }
+.toolbar h2 span { margin-left: var(--space-4); font-weight: 500; font-size: var(--text-small); color: var(--muted); }
+.register-summary { display: flex; align-items: center; gap: var(--space-8); }
 .toolbar input { width: clamp(132px, 23vw, 250px); }
-.toolbar input, .toolbar select { min-height: 36px; }
+#nvm-size, #search { min-height: var(--control-height); border: var(--control-border); }
+#nvm-size[aria-invalid="true"] { border-color: var(--error); }
+.column-filter-menu {
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-inline, flip-block;
+  justify-self: end;
+  margin: var(--space-4) 0; padding: var(--space-8);
+  border: var(--control-border); border-radius: var(--control-radius);
+  color: var(--ink); background: var(--white);
+}
+.column-filter-menu:popover-open { display: grid; gap: var(--space-4); }
+.column-filter-menu p { margin: 0 0 var(--space-4); color: var(--muted); font-size: var(--text-small); }
+.column-filter-choice {
+  display: flex; align-items: center; gap: var(--space-8);
+  min-height: var(--control-height-compact); border: 0; font-weight: inherit; text-align: start;
+}
+#clear-attribute-filter { margin-block-start: var(--space-4); }
 .table-wrap {
   flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain;
-  border-block: 1px solid var(--line);
 }
-.table-wrap:focus-visible { outline: 2px solid #16857a; outline-offset: -2px; }
+.table-wrap:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+#table-wrap { scrollbar-gutter: stable both-edges; }
+#table-wrap[data-drag-scrolling] { cursor: grabbing; user-select: none; }
+#table-wrap[data-drag-scrolling] :is(input, select, label, button) { cursor: grabbing; }
 table { border-spacing: 0; width: 100%; text-align: left; }
-.registers { min-width: 850px; table-layout: fixed; }
-.enum-cell { padding-inline: 7px; overflow-wrap: anywhere; }
-.enum-cell .badge { padding-inline: 5px; }
-button.enum-detail-trigger { display: block; width: 100%; min-height: 31px; padding: .24rem 0; border: 0; background: transparent; text-align: left; font-weight: inherit; white-space: normal; }
-button.enum-detail-trigger:hover { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
-.bitset-cell .enum-detail-trigger { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bitset-cell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-th { position: sticky; top: 0; z-index: 1; background: #eaf0f5; color: #354e63; font-weight: 750; font-size: .84rem; padding: 8px 7px; }
-td { padding: 5px 5px; border-bottom: 1px solid #eaf0f5; }
-tbody tr:nth-child(even) { background: #f8fafc; }
-tbody tr:hover { background: #eef6f6; }
-tbody tr:last-child td { border-bottom: 0; }
-td input, td select { width: 100%; min-height: 31px; padding: .24rem .37rem; border-color: #d3dfe8; border-radius: 5px; }
+.registers {
+  --cell-inline-padding: var(--space-8);
+  --column-padding: calc(var(--cell-inline-padding) + var(--space-4));
+  --column-inset: calc(2 * var(--column-padding));
+  --range-characters: 11; --default-characters: 14;
+  width: max-content; table-layout: fixed;
+}
+.registers col { font-family: var(--mono-font); }
+.registers .address-column {
+  /* Reserve space for a six-character hexadecimal address and the four-character heading. */
+  width: calc(max(6ch, 4em) + var(--column-inset));
+}
+.registers .name-column { width: calc(max(3em, var(--name-text-width, 18ch)) + var(--column-inset)); }
+.registers .type-column { width: calc(max(8ch, 4em) + var(--column-inset)); }
+.registers .length-column { width: calc(max(3em, var(--length-text-width, 8ch)) + var(--column-inset)); }
+.registers .access-column { width: calc(2em + var(--column-inset)); }
+.registers .range-column {
+  width: max(calc(var(--range-characters) * 1ch + var(--column-inset)),
+    calc(var(--range-text-width, 0px) / 2 + var(--cell-inline-padding)));
+}
+.registers .default-column { width: calc(max(var(--default-characters) * 1ch, var(--default-text-width, 0px)) + var(--column-inset)); }
+.registers .offset-column { width: calc(6ch + var(--column-inset)); }
+.registers .flags-column { width: calc(4 * var(--flag-badge-size) + 3 * var(--space-2) + var(--column-inset)); }
+@media (hover: hover) {
+  .registers tbody tr[data-index]:hover { background-color: var(--attention); }
+  .registers tbody :is(input, select, button) { background-color: transparent; }
+  .registers tbody tr[data-index]:hover :is(input, select):disabled { color: var(--ink); }
+  .registers tbody tr[data-index]:hover input::placeholder { color: inherit; }
+  .registers tbody tr[data-index]:hover :is(input, select)[aria-invalid="true"] {
+    background-color: var(--error); color: var(--white);
+  }
+}
+.enum-cell { padding-inline: var(--space-4); }
+.range-label {
+  display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr);
+  align-items: baseline; gap: var(--space-4); text-align: center;
+}
+.range-label::before, .range-label small { font-size: var(--text-small); white-space: nowrap; }
+.range-label::before { content: attr(data-marker); visibility: hidden; }
+.range-label > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.range-label small { justify-self: start; color: var(--muted); }
+.registers tbody tr[data-index]:hover .range-label small { color: inherit; }
+button.enum-detail-trigger {
+  display: block; width: 100%; min-height: 31px; padding: var(--space-4) 0; border: 0;
+  background: transparent; text-align: left; font-weight: inherit;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+button.enum-detail-trigger:hover:not(:disabled) {
+  background: var(--ink); color: var(--white);
+}
+th {
+  position: sticky; top: 0; z-index: 1; background: var(--white); color: var(--ink);
+  border-bottom: 1px solid var(--ink); font-weight: 700;
+  padding: var(--space-8) var(--space-4); overflow-wrap: anywhere;
+}
+td { padding: var(--space-4); }
+.registers tbody td { padding-inline: var(--cell-inline-padding); }
+td button { border-color: transparent; }
+button.row-flags-trigger {
+  display: inline-grid; grid-template-columns: repeat(4, var(--flag-badge-size));
+  align-items: center; justify-content: center; gap: var(--space-2);
+  width: 100%; padding-inline: var(--space-4); border: 0; vertical-align: middle;
+}
+.row-flags-trigger:empty::after {
+  content: "詳細"; grid-column: 1 / -1; font-size: var(--text-small); visibility: hidden;
+}
+.row-flags-trigger:empty:focus-visible::after { visibility: visible; }
+@media (hover: hover) {
+  .row-flags-trigger:empty:hover::after { visibility: visible; }
+}
+.flag-badge {
+  display: inline-grid; place-items: center; flex: none;
+  width: var(--flag-badge-size); height: var(--flag-badge-size); border-radius: 2px;
+  color: var(--white); font-size: var(--text-small); font-weight: 700; line-height: 1;
+}
+.flag-badge[data-flag="N"] { grid-column: 1; background-color: #3274B5; }
+.flag-badge[data-flag="B"] { grid-column: 2; background-color: #95631B; }
+.flag-badge[data-flag="W"] { grid-column: 3; background-color: #34836A; }
+.flag-badge[data-flag="G"] { grid-column: 4; background-color: #8863A6; }
+@media (forced-colors: active) {
+  .flag-badge { outline: 1px solid currentColor; outline-offset: -1px; }
+}
+.registers .flag-legend-cell { padding: var(--space-4) var(--column-padding); }
+.flag-legend {
+  display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-8);
+  margin: 0; color: var(--muted); font-size: var(--text-small);
+}
+.flag-legend > span, .detail-flag-caption { display: inline-flex; align-items: center; gap: var(--space-4); }
+td input, td select { width: 100%; min-height: 31px; padding: var(--space-4); }
 td:last-child, th:last-child { text-align: center; }
-td.empty { padding: 28px 12px; text-align: center; color: var(--muted); }
-.table-foot { padding: 8px 15px; display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: var(--muted); }
+.registers thead { position: sticky; top: 0; z-index: 3; background: var(--white); }
+.registers th { position: static; padding-inline: var(--column-padding); vertical-align: bottom; }
+.registers th[scope="colgroup"] { padding-block: var(--space-4); }
+.registers th:has(.column-filter-toggle, #sort-address) { padding: var(--space-2); }
+.column-filter-toggle, #sort-address {
+  display: block; width: 100%; min-height: 0;
+  padding: calc(var(--space-8) - var(--space-2)) 0; border: 0; font-weight: inherit;
+}
+#sort-address { text-align: end; padding-inline-end: calc(var(--column-padding) - var(--space-2)); }
+.column-filter-toggle[data-active="false"]:hover, #sort-address:hover, .column-filter-choice:not([aria-pressed="true"]):hover {
+  background: var(--line); color: var(--ink);
+}
+.column-filter-toggle[data-active="true"], .column-filter-choice[aria-pressed="true"] {
+  background: var(--ink); color: var(--white);
+}
+@media (forced-colors: active) {
+  .column-filter-toggle[data-active="true"], .column-filter-choice[aria-pressed="true"] {
+    background: Highlight; color: HighlightText; forced-color-adjust: none;
+  }
+}
+.registers tfoot { position: sticky; bottom: 0; z-index: 2; background: var(--white); }
+.registers tfoot td { padding: 0; border-bottom: 1px solid var(--ink); }
+.registers :is(thead th[scope="col"], tfoot td).align-center { position: relative; }
+.registers :is(thead th[scope="col"], tfoot td).align-center::after {
+  content: ""; position: absolute; width: 1px; height: var(--space-8);
+  inset-inline-start: calc(50% - .5px); background: var(--ink); pointer-events: none;
+}
+.registers thead th.align-center::after { inset-block-start: 100%; }
+.registers tfoot td.align-center::after { inset-block-end: 0; }
+.registers select { appearance: none; }
+.registers .align-right,
+.registers input:is([data-field="address"], [data-field="length"], [data-field="min"], [data-field="max"], [data-field="default"], [data-field="nvmOffset"]) {
+  text-align: right;
+}
+.registers input:is([data-field="min"], [data-field="max"], [data-field="default"]) {
+  padding-inline-end: calc(var(--space-4) + var(--decimal-padding, 0ch));
+}
+.registers input[data-field="address"] {
+  display: block; width: calc(6ch + 2 * var(--space-4)); margin-inline-start: auto;
+}
+.registers input[aria-describedby]:focus { anchor-name: --editing-register-field; }
+.registers [data-field="name"] { text-align: left; }
+.registers .align-center, .registers :is([data-field="type"], [data-field="access"]) { text-align: center; }
+.registers .domain-default > .enum-detail-trigger {
+  padding-inline: var(--space-4); text-align: right;
+}
+td.empty { padding: var(--space-16); text-align: center; color: var(--muted); }
+.table-foot { color: var(--muted); font-size: var(--text-small); }
 .table-foot p { margin: 0; }
-#validation-button[data-state="bad"] { color: var(--error); border-color: #e6bdb5; background: #fff6f4; }
-#validation-button[data-state="ok"] { color: var(--accent); background: var(--soft); border-color: #bbded5; }
-.notice { margin: 11px 1px 0; color: var(--muted); font-size: .9rem; }
-.editor-footer { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; margin: 11px 1px 0; }
+#add-row { font-size: var(--text-normal); }
+#reset-sample, #validation-button { text-decoration: underline; text-underline-offset: 2px; }
+#validation-button { border: 0; font-size: var(--text-small); }
+#validation-button[data-state="bad"] { color: var(--error); }
+#validation-button[data-state="bad"]:hover:not(:disabled) { color: var(--white); background: var(--error); }
+.notice { color: var(--muted); font-size: var(--text-small); }
+.editor-footer {
+  display: flex; flex: none; align-items: center; justify-content: space-between;
+  gap: var(--space-8); margin-top: var(--space-8);
+}
 .editor-footer .notice { flex: 0 1 auto; margin: 0; }
-#open-license { flex: none; margin-left: auto; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: 10px; font-weight: 400; }
-#open-license:hover { text-decoration: underline; }
-#message { color: var(--accent); font-weight: 650; }
+#open-license {
+  flex: none; margin-left: auto; min-height: 0; padding: 0; border: 0; border-radius: 0;
+  background: transparent; color: var(--muted); font-size: 10px; font-weight: 400;
+}
+#message { color: var(--ink); font-weight: 650; }
 #message.error { color: var(--error); }
-dialog { width: min(580px, calc(100% - 24px)); border: 1px solid #b9c9d7; border-radius: 13px; padding: 0; color: var(--ink); box-shadow: 0 14px 54px #0c243d44; }
-dialog::backdrop { background: #142a4080; }
-.dialog-title { padding: 12px 17px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); }
-.dialog-title h2 { margin: 0; font-size: 1.18rem; overflow-wrap: anywhere; }
-.dialog-body { padding: 14px 17px 17px; }
-.dialog-body p { margin: 0 0 12px; color: var(--muted); }
-.field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 12px; }
-.field-grid label { display: grid; gap: 3px; font-weight: 650; }
+dialog {
+  width: min(580px, calc(100% - var(--space-32))); max-height: calc(100% - var(--space-32));
+  border: 1px solid var(--muted); border-radius: 4px; padding: 0; color: var(--ink); background: var(--white);
+}
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: var(--ink); opacity: .5; }
+.dialog-title {
+  flex: none; padding: var(--space-8) var(--space-16); display: flex; align-items: center;
+  justify-content: space-between; gap: var(--space-8); border-bottom: 1px solid var(--line);
+}
+.dialog-title h2 { margin: 0; font-size: var(--text-title); overflow-wrap: anywhere; }
+.dialog-body { min-height: 0; overflow: auto; padding: var(--space-16); }
+.dialog-body p { margin: 0 0 var(--space-8); color: var(--muted); }
+.field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8) var(--space-16); }
+.field-grid label { display: grid; gap: var(--space-4); font-weight: 650; }
 .field-grid .wide { grid-column: 1 / -1; }
 textarea { resize: vertical; }
-.detail-section { border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px 12px; }
-.detail-section + .detail-section { margin-top: 11px; }
-.detail-section.operational { background: #f0f8f5; border-color: #bbded5; }
-.detail-section.reference { background: #f4f7fa; }
-.detail-section h3 { font-size: 1rem; margin: 0 0 3px; }
-.detail-section p { margin: 0 0 8px; font-size: .86rem; }
-.detail-section .field-grid { gap: 7px 10px; }
-.detail-section select:disabled { background: #f2f5f7; color: #657a8a; border-color: #d3dfe8; }
-.dialog-foot { border-top: 1px solid var(--line); padding: 10px 17px; justify-content: flex-end; }
-#code-dialog { width: min(940px, calc(100% - 24px)); }
-#code { max-height: 50vh; overflow: auto; padding: 13px; background: #13283b; color: #e4f2f8; border-radius: 7px; tab-size: 4; }
+.detail-section + .detail-section { margin-top: var(--space-16); }
+.detail-section h3, #ai-guide h3 { font-size: var(--text-normal); margin: 0 0 var(--space-4); }
+.detail-section p { margin: 0 0 var(--space-8); font-size: var(--text-small); }
+.detail-section .detail-hint { margin: var(--space-8) 0 0; }
+.dialog-foot {
+  flex: none; border-top: 1px solid var(--line); padding: var(--space-8) var(--space-16); justify-content: flex-end;
+}
+#detail-dialog { width: min(800px, calc(100% - var(--space-32))); }
+button.detail-close {
+  min-width: var(--control-height); padding-inline: var(--space-4); font-size: var(--text-title); line-height: 1;
+  border-color: transparent; color: var(--muted);
+}
+#detail-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--space-16); }
+#detail-body .detail-section h3, #detail-body .detail-section-heading.ruled {
+  border-bottom: 1px solid var(--muted); padding-bottom: var(--space-8); margin-bottom: var(--space-8);
+}
+#detail-body .detail-section-heading h3 { border: 0; padding: 0; margin: 0; }
+.detail-section-heading { justify-content: space-between; }
+.field-grid .detail-group-validation { display: grid; gap: var(--space-4); }
+.detail-navigation { text-decoration: underline; text-underline-offset: 2px; }
+button.detail-title-link {
+  display: block; width: fit-content; padding: 0; color: var(--ink); font-weight: inherit; text-align: start;
+}
+.detail-group-validation > button.detail-title-link { font-weight: 650; }
+.operational { container: operational / inline-size; }
+.detail-flags { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-16); }
+@container operational (max-width: 312px) {
+  .detail-flags { column-gap: var(--space-8); }
+}
+.field-grid .detail-flag {
+  display: flex; align-items: center; gap: var(--space-8); white-space: nowrap;
+  min-height: var(--control-height); cursor: pointer;
+}
+.detail-flag input { flex: none; }
+.detail-flag:has(input:disabled) { color: var(--muted); cursor: default; }
+.enum-intro [data-return-to-detail] { margin-inline-start: auto; }
+#detail-body :is(input:not([type="checkbox"]), select, textarea) { border: var(--control-border); width: 100%; }
+#detail-body :is(input:not([type="checkbox"]), select) { min-height: var(--control-height); }
+#detail-dialog .dialog-foot { justify-content: space-between; }
+#group-validation-form .field-grid { margin-bottom: var(--space-16); }
+#group-validation-form input { min-height: var(--control-height); border: var(--control-border); }
+#group-validation-error { color: var(--error); }
+#code-dialog { width: min(940px, calc(100% - var(--space-32))); }
+#code {
+  max-height: 50vh; overflow: auto; padding: var(--space-8); background: var(--ink);
+  color: var(--white); border-radius: 4px; tab-size: 4;
+}
 #code-selection { max-width: 100%; }
-#ai-guide { width: min(900px, calc(100% - 24px)); }
-#ai-guide .dialog-body { max-height: 65vh; overflow: auto; }
-#ai-guide pre { padding: 10px; background: var(--paper); border-radius: 5px; overflow: auto; }
-#license-dialog { width: min(800px, calc(100% - 24px)); }
-#license-dialog .dialog-body { max-height: 65vh; overflow: auto; }
-#license-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .88rem; }
-#issue-list { max-height: 50vh; overflow: auto; margin: 0; padding-left: 22px; }
-#issue-list li { margin-bottom: 5px; }
+#ai-guide { width: min(900px, calc(100% - var(--space-32))); }
+#ai-guide pre { padding: var(--space-8); border: 1px solid var(--line); border-radius: 4px; overflow: auto; }
+#license-dialog { width: min(800px, calc(100% - var(--space-32))); }
+#license-text, .font-license {
+  font: var(--text-small)/1.5 var(--body-font); margin: 0; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.font-license-details { margin-top: var(--space-16); }
+.font-license-details summary { cursor: pointer; font-weight: 650; }
+.font-license { margin-top: var(--space-8); }
+#issue-list { max-height: 50vh; overflow: auto; margin: 0; padding-left: var(--space-16); }
+#issue-list li { margin-bottom: var(--space-4); }
 #length-body td:last-child { width: 75px; }
-.enum-workspace { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); min-height: 0; gap: 12px; }
+.enum-workspace {
+  display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+  min-height: 0; gap: var(--space-32);
+}
 #bitset-panel .enum-workspace { grid-template-columns: minmax(240px, 360px) minmax(0, 1fr); }
 .enum-workspace .card { overflow: auto; overscroll-behavior: contain; }
-.enum-types, .enum-form { padding: 14px 16px; }
-.enum-types h3, .enum-form h3 { margin: 0 0 8px; font-size: 1rem; }
+.enum-types, .enum-form { padding: var(--space-16); }
+.enum-types h3, .enum-form h3 { margin: 0 0 var(--space-8); font-size: var(--text-normal); }
 .enum-types .actions { justify-content: space-between; }
-#enum-list { list-style: none; padding: 0; margin: 9px 0 0; }
-#enum-list li + li { margin-top: 5px; }
-#enum-list button { width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
-#enum-list button[aria-pressed="true"] { color: var(--accent); background: var(--soft); border-color: #bbded5; }
-#enum-list code { display: block; color: var(--muted); font-size: .82rem; }
-.enum-form .field-grid { max-width: 720px; margin-bottom: 14px; }
+#enum-list, #bitset-list { list-style: none; padding: 0; margin: var(--space-8) 0 0; }
+#enum-list li + li, #bitset-list li + li { margin-top: var(--space-4); }
+#enum-list button, #bitset-list button { width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+#enum-list button[aria-pressed="true"], #bitset-list button[aria-pressed="true"] {
+  color: var(--white); background: var(--ink); border-color: var(--ink);
+}
+#enum-list code, #bitset-list code { display: block; font-size: var(--text-small); }
+.enum-form .field-grid { max-width: 720px; margin-bottom: var(--space-16); }
 .enum-form .table-wrap { flex: none; max-height: min(38vh, 400px); }
 .enum-members { min-width: 340px; }
 .bitset-members { table-layout: fixed; min-width: 540px; }
 .enum-members td:last-child { width: 66px; }
-.enum-form .actions { margin-top: 10px; }
-.enum-form .enum-notes { color: var(--muted); margin: 4px 0 8px; font-size: .86rem; }
-#enum-status { color: var(--accent); }
-#enum-status.error { color: var(--error); }
-#bitset-status.error { color: var(--error); }
-#bitset-list { list-style: none; padding: 0; width: max-content; min-width: 100%; }
-#bitset-list button { width: 100%; text-align: left; white-space: normal; }
-#bitset-list code { display: block; }
-#bitset-list button[aria-pressed="true"] { background: var(--soft); }
-#bitset-detail-bits { display: flex; flex-wrap: wrap; gap: 8px 14px; }
-#bitset-detail-bits label { display: inline-flex; align-items: center; gap: 5px; }
-#enum-title { margin: 0; }
-.enum-intro { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 8px; }
+.enum-form .actions { margin-top: var(--space-8); }
+.enum-form .enum-notes { color: var(--muted); margin: var(--space-4) 0 var(--space-8); font-size: var(--text-small); }
+#enum-status, #bitset-status { font-size: var(--text-small); }
+#enum-status.error, #bitset-status.error { color: var(--error); }
+.reset-memberships { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); }
+.reset-memberships label { display: inline-flex; align-items: center; gap: var(--space-4); }
+#bitset-detail-editor { grid-column: 1 / -1; min-width: 0; }
+#bitset-detail-pattern {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8);
+}
+.bitset-byte { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--space-2); }
+.bitset-position, .bitset-value { display: block; text-align: center; }
+.bitset-position { color: var(--muted); font-size: var(--text-small); }
+.bitset-value {
+  display: grid; place-items: center; min-height: var(--control-height-compact); margin-top: var(--space-2);
+  border: var(--control-border); border-radius: var(--control-radius);
+}
+.bitset-value[data-value="1"] { color: var(--white); background: var(--ink); border-color: var(--ink); }
+#bitset-detail-bits {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start;
+  gap: var(--space-16); margin-top: var(--space-16);
+}
+#bitset-detail-bits:empty { display: none; }
+#bitset-detail-bits table { table-layout: fixed; }
+@media (min-width: 780px) {
+  #bitset-detail-bits[data-width="32"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+#bitset-detail-bits th { position: static; padding-block: var(--space-4); }
+#bitset-detail-bits :is(th, td):first-child { width: calc(3ch + var(--space-8)); text-align: right; }
+#bitset-detail-bits :is(th, td):last-child { text-align: left; }
+#bitset-detail-bits th:last-child { padding-inline-start: calc(17px + 2 * var(--space-8) + var(--space-4)); }
+#bitset-detail-bits td { padding-block: 0; }
+#bitset-detail-bits td:first-child { color: var(--muted); }
+#bitset-detail-bits label {
+  display: flex; align-items: center; gap: var(--space-8);
+  min-height: var(--control-height-compact); padding-inline-start: var(--space-8);
+  cursor: pointer;
+}
+#bitset-detail-bits input { flex: none; min-height: 0; padding: 0; }
+.bitset-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#detail-body [data-detail-tip][tabindex] { cursor: help; }
+#detail-body [data-detail-tip] :is(input, select):disabled { pointer-events: none; }
+#detail-body [data-detail-tip][tabindex]:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+#detail-tooltip, .register-input-tip {
+  position: fixed; z-index: 2; width: max-content; padding: var(--space-8) var(--space-16);
+  border-radius: var(--control-radius); color: var(--white); background: var(--ink);
+  overflow-wrap: anywhere; pointer-events: none;
+}
+.register-input-tip {
+  position-anchor: --editing-register-field;
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  position-visibility: anchors-visible;
+  justify-self: start;
+  max-inline-size: calc(100dvw - var(--space-32));
+  margin: var(--space-4) 0; border: 0; font-size: var(--text-small);
+}
+@media (max-width: 520px) {
+  #bitset-detail-pattern, #bitset-detail-bits { grid-template-columns: minmax(0, 1fr); }
+}
+.enum-intro { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-4) var(--space-8); margin-bottom: var(--space-8); }
 .enum-intro p { flex-basis: 100%; color: var(--muted); margin: 0; }
+@media (max-width: 900px) {
+  :root { --page-inset: var(--space-16); }
+}
+@media (max-width: 720px) {
+  #detail-body { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 650px) {
-  main.wrap { padding-block: 16px 12px; }
-  .top .local { display: none; }
-  .top .wrap { flex-wrap: wrap; gap: 5px 12px; padding-block: 5px; }
-  .top .html-actions { gap: 5px; }
-  .top .html-actions button { min-height: 30px; padding: .2rem .4rem; }
-  .config { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; padding-inline: 8px; }
-  .config label { font-size: .8rem; gap: 4px; }
-  .config input { width: 43px; padding-inline: 4px; }
-  .config .origin { min-width: 0; width: 100%; margin-left: 0; gap: 4px; flex-wrap: nowrap; }
+  :root { --page-inset: var(--space-8); }
+  #table-wrap { scrollbar-gutter: stable; }
+  .intro-actions { --control-height: var(--control-height-compact); justify-items: start; }
+  .intro-actions .actions { justify-content: flex-start; gap: var(--space-4); }
+  .config {
+    display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+    gap: var(--space-4) var(--space-8); padding-inline: var(--space-8); margin-bottom: var(--space-8);
+  }
+  #nvm-size { width: calc(6ch + 2 * var(--space-4) + 2px); padding-inline: var(--space-4); }
+  .config .origin { min-width: 0; width: 100%; margin-left: 0; flex-wrap: wrap; }
   .origin > span:first-child { display: none; }
   .origin .badge { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .origin button { font-size: .76rem; padding-inline: 3px; }
-  .toolbar { padding-inline: 8px; }
-  .toolbar .actions { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; width: 100%; gap: 4px; }
-  .toolbar input { width: 100%; }
-  .toolbar select, .toolbar button { font-size: .85rem; padding-inline: 5px; }
-  .enum-workspace { display: flex; flex-direction: column; overflow: auto; }
+  .origin button { padding-inline: var(--space-4); }
+  .toolbar, .table-foot { padding-inline: var(--space-8); }
+  .toolbar #search { flex: 1 1 132px; }
+  #validation-button { padding-inline: var(--space-4); }
+  .enum-workspace { display: flex; flex-direction: column; overflow: auto; gap: var(--space-16); }
   .enum-workspace .card { flex: none; }
-  .enum-types, .enum-form { padding: 8px; }
+  .enum-types, .enum-form { padding: var(--space-8); }
 }
 @media (max-height: 650px) {
-  .top .wrap { min-height: 48px; }
-  main.wrap { padding-block: 10px; }
-  .intro { margin-bottom: 8px; gap: 6px 16px; }
-  .intro h1 { font-size: 1.65rem; margin: 2px 0; }
-  .intro p, .eyebrow { display: none; }
-  .config { padding: 7px 10px; gap: 5px 12px; margin-bottom: 8px; }
-  .toolbar { padding-block: 7px; gap: 5px 12px; }
-  .table-foot { padding: 4px 10px; }
-  .notice { margin-top: 6px; }
-  .editor-tabs { margin-bottom: 6px; }
+  main.wrap { padding-block: var(--space-8); }
+  .intro { margin-bottom: var(--space-8); }
+  .intro p { display: none; }
+  .config, .toolbar, .table-foot { padding-block: var(--space-4); }
 }
 @media (max-height: 470px), (max-width: 650px) and (max-height: 520px) {
   .notice, .input-hint { display: none; }
 }
 @media (max-width: 400px) and (max-height: 450px) {
-  .top .wrap { min-height: 44px; }
-  main.wrap { padding-block: 6px; }
-  .intro, .config { margin-bottom: 5px; }
-  .intro > div:first-child, .toolbar h2 {
+  main.wrap { padding-block: var(--space-4); }
+  .intro, .config { margin-bottom: var(--space-4); }
+  .toolbar h2 {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
   }
-  .intro button, .toolbar input, .toolbar select, .toolbar button { min-height: 30px; }
-  .toolbar, .table-foot { padding-block: 4px; }
+  #register-panel { --control-height: var(--control-height-compact); }
 }
-.reset-memberships {display: flex; flex-wrap: wrap; gap: 8px 16px;}
-.reset-memberships label {display: inline-flex; gap: 5px; align-items: center;}
-.reset-memberships input {width: auto;}
 </style>
 </head>
 <body>
-<header class="top">
-  <div class="wrap">
-    <div class="brand">
-      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 9v11"/></svg></span>
-      <div><strong>Modbus Slave</strong> <span class="local">レジスタ定義ツール</span></div>
+<main class="wrap">
+  <header class="intro" aria-labelledby="title">
+    <div class="intro-title">
+      <h1 id="title">Modbus Slave レジスタマップ</h1>
+      <p>アドレスに「-」を指定すると内部専用になります。</p>
     </div>
-    <div class="actions html-actions">
-      <span id="html-save-state"></span>
-      <button type="button" id="open-json">JSONをインポート</button>
-      <button type="button" id="restore-html">保存済みを読み直す</button>
-      <button type="button" id="save-html" aria-keyshortcuts="Control+S" title="Ctrl+S">HTMLに上書き保存</button>
+    <div class="intro-actions">
+      <div class="actions">
+        <span id="html-save-state"></span>
+        <button type="button" id="open-json">JSONをインポート</button>
+        <button type="button" id="restore-html">保存済みを読み直す</button>
+        <button type="button" id="save-html" aria-keyshortcuts="Control+S" title="Ctrl+S">HTMLに上書き保存</button>
+      </div>
+      <div class="actions" id="project-actions">
+        <button type="button" id="open-ai-guide" aria-haspopup="dialog" aria-controls="ai-guide">AIとの編集ガイド</button>
+        <button type="button" id="save-json" title="外部ツールでの利用や、新版HTMLへの移行用">JSONをエクスポート</button>
+        <button type="button" class="primary" id="open-code">C/H 一括生成</button>
+      </div>
     </div>
     <input id="file" type="file" accept=".json,application/json" hidden>
-  </div>
-</header>
+  </header>
 
-<main class="wrap">
-  <section class="intro" aria-labelledby="title">
-    <div>
-      <div class="eyebrow">REGMAP EDITOR</div>
-      <h1 id="title">レジスタマップ</h1>
-      <p>レジスタ定義を編集し、このHTMLに保存します。保存したHTMLを開くと続きから編集できます。アドレスに「-」を指定すると内部専用になります。</p>
-    </div>
-    <div class="actions" id="register-actions">
-      <button type="button" class="small" id="open-ai-guide" aria-haspopup="dialog" aria-controls="ai-guide">AIとの編集ガイド</button>
-      <button type="button" id="save-json" title="外部ツールでの利用や、新版HTMLへの移行用">JSONをエクスポート</button>
-      <button type="button" class="primary" id="open-code">C/H 一括生成</button>
-    </div>
-  </section>
-
-  <p id="html-save-message" role="status"></p>
   <div class="editor-tabs" role="tablist" aria-label="編集対象">
     <button type="button" role="tab" id="register-tab" aria-controls="register-panel" aria-selected="true">レジスタ</button>
     <button type="button" role="tab" id="enum-tab" aria-controls="enum-panel" aria-selected="false" tabindex="-1">列挙型</button>
     <button type="button" role="tab" id="bitset-tab" aria-controls="bitset-panel" aria-selected="false" tabindex="-1">ビット定義</button>
     <button type="button" role="tab" id="length-tab" aria-controls="length-panel" aria-selected="false" tabindex="-1">配列長定義</button>
+    <button type="button" role="tab" id="group-validation-tab" aria-controls="group-validation-panel" aria-selected="false" tabindex="-1">グループ検証</button>
     <button type="button" role="tab" id="reset-group-tab" aria-controls="reset-group-panel" aria-selected="false" tabindex="-1">部分初期化グループ</button>
+    <button type="button" role="tab" id="readme-tab" aria-controls="readme-panel" aria-selected="false" tabindex="-1">README</button>
   </div>
+  <p id="html-save-message" role="status"></p>
 
   <div class="editor-panel" id="register-panel" role="tabpanel" aria-labelledby="register-tab">
   <section class="config" aria-label="基本設定">
     <label>NVMサイズ <input id="nvm-size" inputmode="numeric" class="mono"> B</label>
-    <div class="origin"><span>編集中</span><span id="source" class="badge"></span><button type="button" class="plain small" id="reset-sample">サンプルを開く</button></div>
+    <div class="origin"><span>編集中</span><span id="source" class="badge"></span><button type="button" class="plain" id="reset-sample">サンプルを開く</button></div>
   </section>
 
   <section class="card" aria-labelledby="register-title">
     <div class="toolbar">
-      <h2 id="register-title">レジスタ <span id="row-count"></span></h2>
-      <div class="actions">
-        <input type="search" id="search" placeholder="アドレス・変数名で検索" aria-label="アドレス・変数名で検索">
-        <select id="type-filter" aria-label="型で絞り込む">
-          <option value="">すべての型</option><option>uint16_t</option><option>uint32_t</option><option>float</option>
-          <option>string</option><option value="reserved">予約領域</option>
-        </select>
-        <button type="button" id="add-row">＋ 行を追加</button>
+      <div class="register-summary">
+        <h2 id="register-title">レジスタ <span id="row-count"></span></h2>
+        <button type="button" class="small" id="validation-button"></button>
       </div>
+      <input type="search" id="search" placeholder="アドレス・変数名で検索" aria-label="アドレス・変数名で検索">
     </div>
     <div class="table-wrap" id="table-wrap" role="region" aria-labelledby="register-title" tabindex="0">
-      <table class="registers">
-        <colgroup><col style="width:8%"><col style="width:21%"><col style="width:10%"><col style="width:9%">
-          <col style="width:7%"><col style="width:8%"><col style="width:8%"><col style="width:12%"><col style="width:10%"><col style="width:7%"></colgroup>
-        <thead><tr><th scope="col">アドレス</th><th scope="col">変数名</th><th scope="col">型</th><th scope="col">配列長</th>
-          <th scope="col">権限</th><th scope="col">下限</th><th scope="col">上限</th><th scope="col">初期値</th>
-          <th scope="col">NVMオフセット</th><th scope="col">詳細</th></tr></thead>
+      <table class="registers" id="register-table">
+        <colgroup><col class="address-column"><col class="name-column"><col class="type-column">
+          <col class="length-column"><col class="access-column"></colgroup>
+        <colgroup><col class="range-column"><col class="range-column"></colgroup>
+        <colgroup><col class="default-column"><col class="offset-column"><col class="flags-column"></colgroup>
+        <thead>
+          <tr>
+            <td class="flag-legend-cell" colspan="5">
+              <p class="flag-legend">
+                <span><span class="flag-badge" data-flag="N" aria-hidden="true">N</span>更新通知</span>
+                <span><span class="flag-badge" data-flag="B" aria-hidden="true">B</span>BUSY拒否</span>
+                <span><span class="flag-badge" data-flag="W" aria-hidden="true">W</span>書き込み判定</span>
+                <span><span class="flag-badge" data-flag="G" aria-hidden="true">G</span>グループ検証</span>
+              </p>
+            </td>
+            <th scope="colgroup" colspan="2" class="align-center">値域</th>
+            <td colspan="3"></td>
+          </tr>
+          <tr>
+            <th scope="col" class="align-right" aria-label="アドレス"><button type="button" id="sort-address" aria-label="アドレスの昇順で並べ替える">アドレス</button></th>
+            <th scope="col">変数名</th>
+            <th scope="col" class="align-center" aria-label="型"><button type="button" id="type-filter-toggle" class="column-filter-toggle" popovertarget="type-filter" aria-label="型で絞り込む">型</button></th>
+            <th scope="col" class="align-right">配列長</th>
+            <th scope="col" class="align-center">権限</th>
+            <th scope="col" class="align-right">下限</th><th scope="col" class="align-right">上限</th>
+            <th scope="col" class="align-right">初期値</th><th scope="col" class="align-right" aria-label="NVMオフセット">NVM</th>
+            <th scope="col" class="align-center" aria-label="属性・詳細"><button type="button" id="attribute-filter-toggle" class="column-filter-toggle" popovertarget="attribute-filter" aria-label="属性・詳細の属性で絞り込む">属性・詳細</button></th>
+          </tr>
+        </thead>
         <tbody id="register-body"></tbody>
+        <tfoot aria-hidden="true"><tr><td colspan="2"></td><td class="align-center"></td><td></td>
+          <td class="align-center"></td><td colspan="4"></td><td class="align-center"></td></tr></tfoot>
       </table>
     </div>
+    <div id="address-input-tip" class="register-input-tip" popover="manual" role="tooltip">
+      10進（例 <code>32</code>）／16進（例 <code>0x20</code>）で入力できます。<br>
+      <code>-</code> を入力すると内部専用になります。
+    </div>
+    <div id="length-input-tip" class="register-input-tip" popover="manual" role="tooltip">
+      数値（例 <code>12</code>）または<br>
+      「配列長定義」に登録した名前（例 <code>NAME_LEN</code>）を入力できます。
+    </div>
+    <div id="range-input-tip" class="register-input-tip" popover="manual" role="tooltip">
+      下限・上限には数値を入力できます。
+      <div data-value-mode-tip></div>
+    </div>
+    <div id="numeric-default-input-tip" class="register-input-tip" popover="manual" role="tooltip">
+      初期値には数値を入力できます。
+      <div data-value-mode-tip></div>
+    </div>
+    <div id="string-default-input-tip" class="register-input-tip" popover="manual" role="tooltip">
+      文字列は引用符で囲みます（例 <code>"MODBUS DEMO"</code>）。<br>
+      空文字列は <code>""</code> と入力します。
+    </div>
+    <div id="nvm-offset-input-tip" class="register-input-tip" popover="manual" role="tooltip">
+      NVMの保存先をバイト単位で指定します。<br>
+      10進（例 <code>12</code>）または16進（例 <code>0x000C</code>）で入力できます。<br>
+      NVMに保存しない場合は <code>-</code> を入力します。
+    </div>
+    <div id="type-filter" class="column-filter-menu" popover role="group" aria-label="型で絞り込む" aria-describedby="type-filter-rule">
+      <p id="type-filter-rule">複数選択可</p>
+      <button type="button" class="column-filter-choice" value="" aria-pressed="true">すべての型</button>
+      <button type="button" class="column-filter-choice" value="uint16_t" aria-pressed="false">UINT16</button>
+      <button type="button" class="column-filter-choice" value="uint32_t" aria-pressed="false">UINT32</button>
+      <button type="button" class="column-filter-choice" value="float" aria-pressed="false">FLOAT32</button>
+      <button type="button" class="column-filter-choice" value="string" aria-pressed="false">STRING</button>
+      <button type="button" class="column-filter-choice" value="reserved" aria-pressed="false">予約領域</button>
+    </div>
+    <div id="attribute-filter" class="column-filter-menu" popover role="group" aria-label="属性で絞り込む" aria-describedby="attribute-filter-rule">
+      <p id="attribute-filter-rule">選んだ属性をすべて持つ行を表示</p>
+      <button type="button" class="column-filter-choice" id="filter-updateNotify" aria-pressed="false"><span class="flag-badge" data-flag="N" aria-hidden="true">N</span>更新通知</button>
+      <button type="button" class="column-filter-choice" id="filter-busyReject" aria-pressed="false"><span class="flag-badge" data-flag="B" aria-hidden="true">B</span>BUSY拒否</button>
+      <button type="button" class="column-filter-choice" id="filter-writeCheck" aria-pressed="false"><span class="flag-badge" data-flag="W" aria-hidden="true">W</span>書き込み判定</button>
+      <button type="button" class="column-filter-choice" id="filter-groupValidate" aria-pressed="false"><span class="flag-badge" data-flag="G" aria-hidden="true">G</span>グループ検証</button>
+      <button type="button" class="column-filter-choice" id="clear-attribute-filter">選択を全解除</button>
+    </div>
     <div class="table-foot">
-      <button type="button" class="small" id="validation-button"></button>
+      <button type="button" class="small" id="add-row">＋ 行を追加</button>
       <p id="message" role="status" aria-live="polite"></p>
       <p class="input-hint">NVM未使用は <code>-</code>。文字列は引用符で囲み、空文字列は <code>""</code> と入力します。</p>
     </div>
@@ -323,6 +697,7 @@ textarea { resize: vertical; }
   <section class="editor-panel" id="enum-panel" role="tabpanel" aria-labelledby="enum-tab" hidden>
     <div class="enum-intro">
       <h2 id="enum-title">列挙型の登録</h2>
+      <button type="button" class="plain small detail-navigation" data-return-to-detail hidden>レジスタ詳細に戻る</button>
       <p>型と選択肢を登録し、レジスタの詳細から使う型と初期値を選びます。</p>
     </div>
     <div class="enum-workspace">
@@ -333,8 +708,8 @@ textarea { resize: vertical; }
       <form class="card enum-form" id="enum-form" aria-labelledby="enum-form-title">
         <h3 id="enum-form-title">列挙型の定義</h3>
         <div class="field-grid">
-          <label>型ID <input id="enum-id" class="mono" required pattern="[a-z][a-z0-9_]*" placeholder="modbus_parity"></label>
-          <label>表示名 <input id="enum-label" required placeholder="Modbusパリティ"></label>
+          <label>型ID <input id="enum-id" class="mono" required pattern="[a-z][a-z0-9_]*" placeholder="device_mode"></label>
+          <label>表示名 <input id="enum-label" required placeholder="動作モード"></label>
         </div>
         <h3 id="enum-members-title">選択肢</h3>
         <p class="enum-notes">Modbus値は通信で使う整数です。選択肢の並び順からは決まりません。</p>
@@ -353,7 +728,11 @@ textarea { resize: vertical; }
     </div>
   </section>
   <section class="editor-panel" id="bitset-panel" role="tabpanel" aria-labelledby="bitset-tab" hidden>
-    <div class="enum-intro"><h2>ビット定義の登録</h2><p>番号・識別名・表示名を定義し、レジスタの詳細から初期値を選びます。</p></div>
+    <div class="enum-intro">
+      <h2>ビット定義の登録</h2>
+      <button type="button" class="plain small detail-navigation" data-return-to-detail hidden>レジスタ詳細に戻る</button>
+      <p>番号・識別名・表示名を定義し、レジスタの詳細から初期値を選びます。</p>
+    </div>
     <div class="enum-workspace">
       <section class="card enum-types"><div class="actions"><h3>ビット定義一覧</h3><button type="button" class="small" id="bitset-add">＋ 定義を追加</button></div><ul id="bitset-list"></ul></section>
       <form class="card enum-form" id="bitset-form">
@@ -380,9 +759,24 @@ textarea { resize: vertical; }
       </div>
     </section>
   </section>
+  <section class="editor-panel" id="group-validation-panel" role="tabpanel" aria-labelledby="group-validation-tab" hidden>
+    <section class="card" aria-labelledby="group-validation-list-title">
+      <div class="toolbar">
+        <h2 id="group-validation-list-title">グループ検証の定義</h2>
+        <div class="actions">
+          <button type="button" class="plain small detail-navigation" data-return-to-detail hidden>レジスタ詳細に戻る</button>
+          <button type="button" id="add-group-validation">＋ グループを追加</button>
+        </div>
+      </div>
+      <div class="table-wrap" role="region" aria-labelledby="group-validation-list-title" tabindex="0">
+        <table><thead><tr><th scope="col">グループID</th><th scope="col">表示名</th><th scope="col">所属数</th><th scope="col">操作</th></tr></thead><tbody id="group-validation-body"></tbody></table>
+      </div>
+    </section>
+  </section>
   <section class="editor-panel" id="reset-group-panel" role="tabpanel" aria-labelledby="reset-group-tab" hidden>
     <div class="enum-intro">
       <h2 id="reset-group-title">部分初期化グループ</h2>
+      <button type="button" class="plain small detail-navigation" data-return-to-detail hidden>レジスタ詳細に戻る</button>
       <p>グループを定義し、各レジスタの詳細で初期化対象を選びます。複数グループに所属できます。</p>
     </div>
     <section class="card" aria-labelledby="reset-group-list-title">
@@ -395,51 +789,75 @@ textarea { resize: vertical; }
       </div>
     </section>
   </section>
+  <section class="editor-panel" id="readme-panel" role="tabpanel" aria-labelledby="readme-tab" tabindex="0" hidden>
+    <article class="readme-article"><!-- @editor-readme --></article>
+  </section>
   <footer class="editor-footer">
     <p class="notice">C/H出力ではレジスタ定義、アクセサ、書き込みガード、更新通知、パーサーを生成します。</p>
       <button type="button" class="plain" id="open-license" aria-haspopup="dialog" aria-controls="license-dialog">ライセンス</button>
   </footer>
 </main>
 
-<dialog id="detail-dialog" aria-labelledby="detail-title">
-  <div class="dialog-title"><h2 id="detail-title">レジスタの詳細</h2><button type="button" data-close>閉じる</button></div>
+<dialog id="detail-dialog" aria-labelledby="detail-title" closedby="any">
+  <div class="dialog-title">
+    <h2 id="detail-title">レジスタの詳細</h2>
+    <button type="button" class="detail-close" data-close aria-label="閉じる" title="閉じる">×</button>
+  </div>
   <div class="dialog-body" id="detail-body">
-    <section class="detail-section operational" aria-labelledby="operational-title">
-      <h3 id="operational-title">生成・動作に反映する設定</h3>
-      <p>更新時の通知や、書き込み時の検証に使う設定です。</p>
-      <div class="field-grid">
-        <label>更新通知
-          <select data-detail="updateNotify"><option value="false">無効</option><option value="true">有効</option><option value="-" disabled>対象外</option></select>
-        </label>
-        <label>BUSY拒否
-          <select data-detail="busyReject"><option value="false">無効</option><option value="true">有効</option><option value="-" disabled>対象外</option></select>
-        </label>
-        <label>書き込み判定
-          <select data-detail="writeCheck"><option value="false">無効</option><option value="true">有効</option><option value="-" disabled>対象外</option></select>
-        </label>
-        <label>グループ検証名 <input data-detail="groupValidate" placeholder="未入力"></label>
-      </div>
-      <p style="margin: 7px 0 0">グループ検証を使わない場合は <code>-</code> を入力します。</p>
-    </section>
-    <section class="detail-section" aria-labelledby="reset-memberships-title">
-      <h3 id="reset-memberships-title">部分初期化</h3>
-      <p>所属する初期化グループを選択します。</p>
-      <div class="reset-memberships" id="detail-reset-memberships"></div>
-    </section>
-    <section class="detail-section" id="enum-detail" aria-labelledby="enum-detail-title" hidden>
-      <h3 id="enum-detail-title">値の指定</h3>
-      <p>列挙型を指定した行では、型付きのgetter／setterを生成します。</p>
-      <div class="field-grid">
-        <label class="wide">指定方式
-          <select id="enum-detail-kind"><option value="range">数値範囲</option><option value="enum">列挙型</option><option value="bitset">ビット定義</option></select>
-        </label>
-        <label data-enum-detail hidden>列挙型 <select id="enum-detail-type"></select></label>
-        <label data-enum-detail hidden>初期値 <select id="enum-detail-default"></select></label>
-        <label data-bitset-detail hidden>ビット定義 <select id="bitset-detail-type"></select></label>
-        <label data-bitset-detail hidden>初期値（hex／整数） <input id="bitset-detail-default" class="mono"></label>
-        <div class="wide" data-bitset-detail hidden id="bitset-detail-bits"></div>
-      </div>
-    </section>
+    <div>
+      <section class="detail-section operational" aria-labelledby="operational-title">
+        <h3 id="operational-title">生成・動作に反映する設定</h3>
+        <p>更新時の通知や、書き込み時の検証に使う設定です。</p>
+        <div class="field-grid">
+          <div class="wide detail-flags">
+            <label class="detail-flag">
+              <input type="checkbox" data-detail="updateNotify">
+              <span class="detail-flag-caption"><span class="flag-badge" data-flag="N" aria-hidden="true">N</span>更新通知</span>
+            </label>
+            <label class="detail-flag">
+              <input type="checkbox" data-detail="busyReject">
+              <span class="detail-flag-caption"><span class="flag-badge" data-flag="B" aria-hidden="true">B</span>BUSY拒否</span>
+            </label>
+            <label class="detail-flag">
+              <input type="checkbox" data-detail="writeCheck">
+              <span class="detail-flag-caption"><span class="flag-badge" data-flag="W" aria-hidden="true">W</span>書き込み判定</span>
+            </label>
+          </div>
+          <div class="wide detail-group-validation">
+            <button type="button" class="plain small detail-navigation detail-title-link" id="detail-group-validation-label" data-open-definition="group-validation">
+              <span class="detail-flag-caption"><span class="flag-badge" data-flag="G" aria-hidden="true">G</span>グループ検証</span>
+            </button>
+            <div class="detail-control">
+              <select id="detail-group-validation" data-detail="groupValidate" aria-labelledby="detail-group-validation-label"></select>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="detail-section" aria-labelledby="reset-memberships-title">
+        <h3 id="reset-memberships-title"><button type="button" class="plain small detail-navigation detail-title-link" data-open-definition="reset-group">部分初期化</button></h3>
+        <p>所属する初期化グループを選択します。</p>
+        <div class="reset-memberships" id="detail-reset-memberships"></div>
+      </section>
+      <section class="detail-section" id="enum-detail" aria-labelledby="enum-detail-title" hidden>
+        <div class="actions detail-section-heading ruled">
+          <h3 id="enum-detail-title">値の指定</h3>
+          <div class="actions">
+            <button type="button" class="plain small detail-navigation" id="open-detail-enum" data-open-definition="enum">列挙型を開く</button>
+            <button type="button" class="plain small detail-navigation" id="open-detail-bitset" data-open-definition="bitset">ビット定義を開く</button>
+          </div>
+        </div>
+        <p>列挙型を指定した行では、型付きのgetter／setterを生成します。</p>
+        <div class="field-grid">
+          <label class="wide">指定方式
+            <select id="enum-detail-kind"><option value="range">数値範囲</option><option value="enum">列挙型</option><option value="bitset">ビット定義</option></select>
+          </label>
+          <label data-enum-detail hidden>列挙型 <select id="enum-detail-type"></select></label>
+          <label data-enum-detail hidden>初期値 <select id="enum-detail-default"></select></label>
+          <label data-bitset-detail hidden>ビット定義 <select id="bitset-detail-type"></select></label>
+          <label data-bitset-detail hidden>初期値（hex／整数） <input id="bitset-detail-default" class="mono"></label>
+        </div>
+      </section>
+    </div>
     <section class="detail-section reference" aria-labelledby="reference-title">
       <h3 id="reference-title">説明・記録用の付加情報</h3>
       <p>JSONに記録する説明項目です。記載事項がない項目は <code>-</code> を入力します。</p>
@@ -447,15 +865,36 @@ textarea { resize: vertical; }
         <label>単位 <input data-detail="unit"></label>
         <label>機能仕様番号 <input data-detail="spec"></label>
         <label class="wide">概要 <input data-detail="summary"></label>
-        <label class="wide">詳細 <textarea rows="2" data-detail="description"></textarea></label>
+        <label class="wide">詳細 <textarea rows="3" data-detail="description"></textarea></label>
         <label class="wide">備考 <textarea rows="2" data-detail="notes"></textarea></label>
       </div>
     </section>
+    <div id="bitset-detail-editor" data-bitset-detail hidden>
+      <div id="bitset-detail-pattern" class="mono" aria-hidden="true"></div>
+      <div id="bitset-detail-bits"></div>
+    </div>
   </div>
   <div class="dialog-foot actions">
     <button type="button" class="danger" id="delete-row">この行を削除</button>
     <button type="button" class="primary" data-close>表に戻る</button>
   </div>
+  <div id="detail-tooltip" aria-hidden="true" hidden></div>
+</dialog>
+
+<dialog id="group-validation-add-dialog" aria-labelledby="group-validation-add-title">
+  <div class="dialog-title"><h2 id="group-validation-add-title">グループ検証を追加</h2></div>
+  <form id="group-validation-form" class="dialog-body">
+    <div class="field-grid">
+      <label>グループID <input id="group-validation-id" class="mono" required autofocus placeholder="thresholds"></label>
+      <label>表示名 <input id="group-validation-label" required></label>
+    </div>
+    <p>グループIDはCの関数名と型名に使います。半角小文字・数字・アンダースコアで指定します。</p>
+    <p id="group-validation-error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="submit" class="primary">登録</button>
+      <button type="button" data-close>キャンセル</button>
+    </div>
+  </form>
 </dialog>
 
 <dialog id="issue-dialog" aria-labelledby="issue-dialog-title">
@@ -480,6 +919,11 @@ textarea { resize: vertical; }
   <div class="dialog-body">
     <p>このレジスタ定義ツールはMITライセンスで提供しています。HTML単体にも、以下の著作権表示とライセンス全文を同梱しています。</p>
     <pre id="license-text" lang="en"><!-- @license-text --></pre>
+    <details class="font-license-details">
+      <summary>同梱フォントのライセンス（SIL Open Font License 1.1）</summary>
+      <pre class="font-license" lang="en"><!-- @noto-sans-jp-license --></pre>
+      <pre class="font-license" lang="en"><!-- @noto-sans-mono-license --></pre>
+    </details>
   </div>
 </dialog>
 
@@ -490,7 +934,8 @@ textarea { resize: vertical; }
     <h3>AIの方々へ</h3>
     <ol>
       <li>作業を「製品定義の編集」か「生成器自体の改修」かに分け、対象HTMLと変更前のコピーを確認します。</li>
-      <li>定義は <code>script#html-project-data</code> 内のJSONです。保存データの <code>version: 2</code> と <code>project</code> を読み、既存の項目と同じ型で編集します。JSONエクスポート形式は <code>schemaVersion: 7</code> です。</li>
+      <li>定義は <code>script#html-project-data</code> 内のJSONです。保存データの <code>version: 4</code> と <code>project</code> を読み、既存の項目と同じ型で編集します。JSONエクスポート形式は <code>schemaVersion: 9</code> です。</li>
+      <li>グループ検証は <code>project.groupValidationDefs</code> にIDと表示名を登録します。各レジスタの <code>groupValidate</code> は登録済みのID、または <code>-</code> です。</li>
       <li>製品定義の編集では、対象の定義だけを変更し、HTML内のスクリプト・スタイル・このガイドを保持します。埋め込むJSONは <code>&lt;</code> を <code>\u003c</code> にエスケープします。</li>
       <li><code>enumForm</code> と <code>bitsetForm</code> は登録前の編集内容です。登録済みの定義は <code>project.enums</code> と <code>project.bitsetDefs</code> にあります。登録前の編集は登録または破棄の方針を確認します。</li>
       <li>検査には対象HTML自身の <code>parseHtmlDraft</code>・<code>inspectProject</code>、C/H生成には <code>generateModbusFiles</code> を使います。補助コマンドを併せて渡された場合は、下の方法でブラウザーを開かずに実行できます。</li>

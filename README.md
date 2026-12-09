@@ -146,7 +146,7 @@ BUSYは受付時点の状態、`writeCheck`は現在値と候補値を含めた�
 
 製品用HTMLを製品側リポジトリへ置き、Gitで管理します。通常の編集・保存・C/H生成は、そのHTML内で完結します。「JSONをエクスポート」は、定義を別の仕組みで利用する場合や新版HTMLへ移行する場合に使う補助機能です。
 
-生成器を更新するときは、旧HTMLでJSONをエクスポートし、新HTMLへインポートしてHTMLに保存します。製品側に派生JSONを置く場合は、保存した正本HTMLから生成し、利用先の更新時に同期します。
+同じJSONスキーマの生成器へ更新するときは、旧HTMLのJSON出力を新HTMLへインポートします。スキーマが変わる場合は製品定義を個別に移します。製品側の派生JSONは正本HTMLから同期します。
 
 ### 4.2 アドレスレスの内部専用項目
 
@@ -165,7 +165,7 @@ BUSYは受付時点の状態、`writeCheck`は現在値と候補値を含めた�
 
 生成CのRAM・初期値・値域・NVM情報は、既存の共通管理表に保持します。内部専用項目は`ACCESS_INTERNAL`で区別し、通信の読出し・単発／一括書込み・通信由来の更新通知から除外します。管理表のアドレス欄には実装上の未使用値0が入りますが、通信対象の判定を先に行うため、実在するアドレス0とも共存します。データ構造のフィールド追加やNVM配置の自動変更は行いません。
 
-JSONの`address`は数値または`"-"`です。エクスポートとインポートにはschema 7を使用します。HTML内の編集データはversion 2で保存します。
+JSONの`address`は数値または`"-"`です。エクスポートとインポートにはschema 9を使用します。HTML内の編集データはversion 4で保存します。
 
 ### 4.3 入力チェックと再生成
 
@@ -302,16 +302,16 @@ if (set_device_mode(2U) == 0)
 
 数値setterの成功は1、失敗は0です。通常の数値項目には`get_<name>_min()`、`get_<name>_max()`、`get_<name>_default()`も生成します。数値配列のgetter／setterはindexを受け取り、Default取得もindexを指定します。
 
-enumのアクセサは型付きです。起動時サンプルのパリティなら、次の形で使えます。
+enumのアクセサは型付きです。起動時サンプルの操作要求なら、次の形で使えます。
 
 ```c
-modbus_parity_t parity;
+modbus_operation_request_t request;
 
-if (get_ModbusParityBit(&parity) != 0)
+if (get_OperationRequest(&request) != 0)
 {
-    product_apply_parity(parity);
+    product_handle_operation_request(request);
 }
-(void)set_ModbusParityBit(MODBUS_PARITY_NONE);
+(void)set_OperationRequest(MODBUS_OPERATION_REQUEST_NONE);
 ```
 
 内部setterは、通信側の書込み属性とは別に、アプリケーションから現在値を更新する窓口です。通信要求用のBUSY・`writeCheck`・`groupValidate`はparserの検査経路へ適用されます。内部更新時の業務上の採否は、呼出し元で判断します。
@@ -388,7 +388,7 @@ void product_save_poll(void)
 
 ### 6.1 JSONの構成とレジスタ表
 
-定義JSONは`format: "modbus-slave-regmap"`、`schemaVersion: 7`です。トップレベルに`config`、`lengthDefs`、`enums`、`bitsetDefs`、`resetGroupDefs`、`registers`を保存します。
+定義JSONは`format: "modbus-slave-regmap"`、`schemaVersion: 9`です。トップレベルに`config`、`lengthDefs`、`enums`、`bitsetDefs`、`resetGroupDefs`、`groupValidationDefs`、`registers`を保存します。
 
 | 要素 | 役割 |
 |---|---|
@@ -397,6 +397,7 @@ void product_save_poll(void)
 | `enums` | 複数のレジスタから参照できるenum定義 |
 | `bitsetDefs` | 16／32ビットの名前付きビット定義 |
 | `resetGroupDefs` | 部分初期化のグループ定義 |
+| `groupValidationDefs` | 「グループ検証」タブで登録する `{id, label}` の一覧 |
 | `registers` | 番地ごとの定義、値の指定、検証・通知・初期化所属 |
 
 各レジスタの主な要素は次のとおりです。
@@ -405,7 +406,7 @@ void product_save_poll(void)
 |---|---|---|
 | `address` | `1000`、`"-"` | 0〜65535のModbus開始番地。`"-"`は内部専用 |
 | `name` | `device_mode` | C識別子・アクセサ名・コールバック名の基になる名前 |
-| `type` | `uint16_t` | `uint16_t`／`uint32_t`／`float`／`string`／`reserved` |
+| `type` | `UINT16` | `UINT16`／`UINT32`／`FLOAT32`／`STRING`／`reserved` |
 | `length` | `1`、`"NAME_LEN"` | 要素数、文字列の固定長バイト数、予約レジスタ数。通常項目は配列長定義も参照可能 |
 | `access` | `"RW"` | 通信側の`RO`／`RW`／`WO`。予約領域・内部専用は`"-"` |
 | `valueDomain` | `{kind: "range", min: 0, max: 3, default: 1}` | 数値範囲、enum、ビット、文字列、予約の指定 |
@@ -413,7 +414,7 @@ void product_save_poll(void)
 | `updateNotify` | `true` | 正常な通信write／内部setterの成立通知 |
 | `busyReject` | `true` | 通信writeの前に手書きのBUSY状態へ問い合わせる |
 | `writeCheck` | `true` | 通信writeの現在値と候補値を手書き検査へ渡す |
-| `groupValidate` | `"alarms"`、`"-"` | 書込み予定値を揃えて検証するグループ名 |
+| `groupValidate` | `"alarms"`、`"-"` | 詳細で選択したグループ検証ID、または未所属 |
 | `resetGroups` | `["settings"]` | 部分初期化の所属。複数指定可能 |
 | `unit`／`summary`／`description`／`spec`／`notes` | 説明文字列 | 人間向けの単位、概要、詳細、仕様、備考 |
 
@@ -422,16 +423,17 @@ void product_save_poll(void)
 ```json
 {
   "format": "modbus-slave-regmap",
-  "schemaVersion": 7,
+  "schemaVersion": 9,
   "config": {"nvmSize": 256},
   "lengthDefs": [],
   "enums": [],
   "bitsetDefs": [],
   "resetGroupDefs": [{"id": "settings", "label": "設定"}],
+  "groupValidationDefs": [],
   "registers": [{
     "address": 1000,
     "name": "device_mode",
-    "type": "uint16_t",
+    "type": "UINT16",
     "length": 1,
     "access": "RW",
     "valueDomain": {"kind": "range", "min": 0, "max": 3, "default": 1},
@@ -452,15 +454,15 @@ void product_save_poll(void)
 
 ### 6.2 型・配列・文字列・予約領域
 
-| 型 | 1要素のRAM／保存サイズ | Modbusの占有範囲 |
-|---|---|---|
-| `uint16_t` | 2バイト | 1レジスタ |
-| `uint32_t` | 4バイト | 2レジスタ |
-| `float` | 4バイト | 2レジスタ |
-| `string` | `length`バイト | `length / 2`レジスタ |
-| `reserved` | 実値のRAMを持たない | `length`レジスタ |
+| 画面・JSONの型 | 生成Cの型 | 1要素のRAM／保存サイズ | Modbusの占有範囲 |
+|---|---|---|---|
+| `UINT16` | `uint16_t` | 2バイト | 1レジスタ |
+| `UINT32` | `uint32_t` | 4バイト | 2レジスタ |
+| `FLOAT32` | `float` | 4バイト | 2レジスタ |
+| `STRING` | `char[]` | `length`バイト | `length / 2`レジスタ |
+| `reserved`（予約領域） | — | 実値のRAMを持たない | `length`レジスタ |
 
-数値配列は要素数分を連続配置します。たとえば番地100に長さ3の`uint32_t`を置くと、100〜105を占有します。通信値は上位バイトから送受信し、32ビット値も上位側から配置します。保存データは生成コードのメモリー表現をコピーするため、通信フレームとは区別して扱います。
+数値配列は要素数分を連続配置します。たとえば番地100に長さ3の`UINT32`を置くと、100〜105を占有します。通信値は上位バイトから送受信し、32ビット値も上位側から配置します。保存データは生成コードのメモリー表現をコピーするため、通信フレームとは区別して扱います。
 
 #### 6.2.1 文字列は固定長フィールド
 
@@ -686,7 +688,7 @@ node tools/check-html.cjs product.html --compare before.html --out-dir generated
 
 1. 対象HTMLの変更前のコピーを取り、共通コマンドで現在のエラー・警告・登録前の編集を確認する。
 2. `script#html-project-data`のJSONを読み、`project`内の指定された定義を編集する。各フィールドの型は既存の同種の定義に合わせる。
-3. HTML内の保存形式は`version: 2`、JSONエクスポート形式は`schemaVersion: 7`として区別する。保存データの`enumForm`／`bitsetForm`は登録前の編集、`project.enums`／`project.bitsetDefs`は登録済みの定義である。
+3. HTML内の保存形式は`version: 4`、JSONエクスポート形式は`schemaVersion: 9`として区別する。保存データの`enumForm`／`bitsetForm`は登録前の編集、`project.enums`／`project.bitsetDefs`は登録済みの定義である。
 4. JSONをHTMLへ埋め込む際は、`JSON.stringify(draft).replace(/</g, "\\u003c")`で`<`をエスケープする。変更対象のデータ以外のスクリプト・スタイル・ガイドを保持し、UTF-8・LFで保存する。
 5. 共通コマンドの`--compare`で変更前と比較する。番地・型・長さ・初期値・NVM配置・初期化所属、および生成APIへの変更が依頼の範囲と一致することを確認する。
 6. 必要な場合にC/Hを一時出力先へ生成し、製品側の手順に従って一式を反映する。製品側で派生JSONや表示用HTMLも管理している場合は、変更した入力に依存する生成物を更新する。

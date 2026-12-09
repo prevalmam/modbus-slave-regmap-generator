@@ -1,5 +1,5 @@
 type EditorHtmlDraft = {
-  version: 2;
+  version: 4;
   sourceName: string;
   project: DraftProject;
   enumForm: EnumFormDraft | null;
@@ -31,7 +31,7 @@ function parseHtmlDraft(text: string): EditorHtmlDraft | null {
   const invalid = "HTML内の編集データを読み込めませんでした。";
   const textFields = (input: unknown, fields: readonly string[]): input is Record<string, unknown> =>
     isObject(input) && fields.every(field => typeof input[field] === "string");
-  if (!isObject(value) || value.version !== 2 || typeof value.sourceName !== "string" ||
+  if (!isObject(value) || value.version !== 4 || typeof value.sourceName !== "string" ||
       !isObject(value.project)) throw Error(invalid);
   const {config, enums, lengthDefs, registers} = value.project;
   if (!textFields(config, ["nvmSize"]) || Object.keys(config).length !== 1 ||
@@ -40,6 +40,7 @@ function parseHtmlDraft(text: string): EditorHtmlDraft | null {
   const groups = value.project.resetGroupDefs ?? [];
   if (!isList(groups) || !groups.every(group => textFields(group, ["id", "label"]))) throw Error(invalid);
   value.project.resetGroupDefs = groups;
+  value.project.groupValidationDefs = decodeGroupValidationDefs(value.project.groupValidationDefs, invalid);
   const bitsets = value.project.bitsetDefs ?? [];
   if (!isList(bitsets)) throw Error(invalid);
   bitsets.forEach(item => decodeBitset(item, invalid));
@@ -47,6 +48,9 @@ function parseHtmlDraft(text: string): EditorHtmlDraft | null {
   enums.forEach(item => decodeEnum(item, invalid));
   for (const row of registers) {
     if (!textFields(row, TEXT_FIELDS) || !FLAGS.every(key => typeof row[key] === "boolean")) throw Error(invalid);
+    const type = registerTypeFromName(row.type);
+    if (!type && row.type !== "") throw Error(invalid);
+    row.type = type ?? "";
     const memberships = row.resetGroups ?? [];
     if (!isList(memberships) || !memberships.every(id => typeof id === "string")) throw Error(invalid);
     row.resetGroups = memberships;
@@ -76,7 +80,11 @@ function parseHtmlDraft(text: string): EditorHtmlDraft | null {
 }
 
 function currentHtmlDraft(): string {
-  const draft: EditorHtmlDraft = {version: 2, sourceName, project, enumForm: pendingEnumForm(), bitsetForm: pendingBitsetForm()};
+  const registers = project.registers.map(row => ({
+    ...row, type: isOneOf(TYPES, row.type) ? REGISTER_TYPE_NAMES[row.type] : ""
+  }));
+  const draft: EditorHtmlDraft = {version: 4, sourceName, project: {...project, registers},
+    enumForm: pendingEnumForm(), bitsetForm: pendingBitsetForm()};
   return JSON.stringify(draft);
 }
 

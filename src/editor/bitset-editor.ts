@@ -111,10 +111,44 @@ function renderBitsetDetailMode() {
   document.querySelectorAll<HTMLElement>("[data-bitset-detail]").forEach(item => {item.hidden = detailKind.value !== "bitset";});
 }
 
+function bitIsSet(raw: number | null, bit: number) {
+  return raw !== null && Math.floor(raw / 2 ** bit) % 2 === 1;
+}
+
+function renderBitsetPattern(width: 16 | 32, raw: number | null) {
+  const bytes = Array.from({length: width / 8}, (_, index) => {
+    const cells = Array.from({length: 8}, (_, offset) => {
+      const bit = width - index * 8 - offset - 1;
+      const value = raw === null || raw >= 2 ** width ? "–" : bitIsSet(raw, bit) ? "1" : "0";
+      return `<div><span class="bitset-position">${bit}</span><span class="bitset-value" data-value="${value}">${value}</span></div>`;
+    });
+    return `<div class="bitset-byte">${cells.join("")}</div>`;
+  });
+  $("bitset-detail-pattern").innerHTML = bytes.join("");
+}
+
 function renderBitsetDefaultBits() {
+  const row = project.registers[detailIndex];
+  const width = row.type === "uint32_t" ? 32 : 16;
   const definition = project.bitsetDefs.find(item => item.id === detailBitset.value);
   const raw = unsigned(detailBitsetHex.value);
-  $("bitset-detail-bits").innerHTML = definition?.bits.map(bit => `<label><input type="checkbox" data-default-bit="${bit.bit}"${raw !== null && Math.floor(raw / 2 ** bit.bit) % 2 === 1 ? " checked" : ""}> ${bit.bit}: ${escapeHtml(bit.label)}</label>`).join("") ?? "";
+  const list = $("bitset-detail-bits");
+  list.dataset.width = String(width);
+  const tables = [];
+  const bits = [...(definition?.bits ?? [])].sort((left, right) => left.bit - right.bit);
+  for (let start = 0; start < width; start += 8) {
+    const group = bits.filter(bit => bit.bit >= start && bit.bit < start + 8);
+    if (!group.length) continue;
+    const rows = group.map(bit => {
+      const name = escapeHtml(bit.label);
+      return `<tr><td class="mono">${bit.bit}</td><td><label>
+        <input type="checkbox" data-default-bit="${bit.bit}" aria-label="Bit ${bit.bit} ${name}"${bitIsSet(raw, bit.bit) ? " checked" : ""}>
+        <span class="bitset-name">${name}</span></label></td></tr>`;
+    });
+    tables.push(`<table aria-label="Bit ${start}–${start + 7}"><thead><tr><th scope="col">Bit</th><th scope="col">名称</th></tr></thead><tbody>${rows.join("")}</tbody></table>`);
+  }
+  list.innerHTML = tables.join("");
+  renderBitsetPattern(width, raw);
 }
 
 function openBitsetDetail(row: DraftRegister) {
@@ -139,8 +173,10 @@ detailBitsetHex.addEventListener("input", () => {updateBitsetSelection(); render
 $("bitset-detail-bits").addEventListener("input", ({target}) => {
   if (!(target instanceof HTMLInputElement) || target.dataset.defaultBit === undefined) return;
   const bit = Number(target.dataset.defaultBit), raw = unsigned(detailBitsetHex.value) ?? 0, mask = 2 ** bit;
-  const wasOn = Math.floor(raw / mask) % 2 === 1;
+  const wasOn = bitIsSet(raw, bit);
   const value = raw + (target.checked === wasOn ? 0 : target.checked ? mask : -mask);
-  detailBitsetHex.value = bitsetHex(value, project.registers[detailIndex].type === "uint32_t" ? 32 : 16);
+  const width = project.registers[detailIndex].type === "uint32_t" ? 32 : 16;
+  detailBitsetHex.value = bitsetHex(value, width);
+  renderBitsetPattern(width, value);
   updateBitsetSelection(); recordEdit();
 });

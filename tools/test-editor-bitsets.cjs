@@ -15,7 +15,7 @@ function draft() {
 function generate(p=draft()) {const result=core.inspectProject(p);assert.equal(result.errors.length,0,JSON.stringify(result.errors));return {doc:result.validated.documentValue,files:core.generateModbusFiles(result.validated)};}
 
 test("schema 7 roundtrips bitsets and reset groups",()=>{
- const {doc}=generate();assert.equal(doc.schemaVersion,7);assert.deepEqual(plain(generate(core.decodeProject(plain(doc)).project).doc),plain(doc));
+ const {doc}=generate();assert.equal(doc.schemaVersion,9);assert.deepEqual(plain(generate(core.decodeProject(plain(doc)).project).doc),plain(doc));
  const current=generate(core.sampleProject()).doc;
  const loaded=core.decodeProject(plain(current)).project;assert.deepEqual(plain(loaded.resetGroupDefs),plain(current.resetGroupDefs));
 });
@@ -64,7 +64,7 @@ test("unnotified bit registers have no notification and unknown raw bits stay va
 
 test("bitset detail uses numeric masks including bit 31 and refuses unsupported rows",()=>{
  const {html,source}=editorSource();
- assert.match(html,/id="bitset-tab"/);assert.match(html,/\.bitset-cell \{ white-space: nowrap;/);
+ assert.match(html,/id="bitset-tab"/);assert.match(html,/\.range-label > span \{ white-space: nowrap;/);
  assert.match(html,/data-default-bit/);
  const c=vm.createContext({project:draft(),unsigned:core.unsigned});
  const take=name=>editorFunction(source,name);
@@ -76,32 +76,37 @@ test("bitset detail uses numeric masks including bit 31 and refuses unsupported 
 test("actual detail events synchronize hex and bit-31 checkbox while retaining reserved bits",()=>{
  const {source}=editorSource();
  class Input {constructor(){this.value="";this.dataset={};this.checked=false;this.events={};}addEventListener(name,fn){this.events[name]=fn;}}
- const field=new Input(),definition=new Input(),container=new Input();definition.value="flags_32";
+ const field=new Input(),definition=new Input(),container=new Input(),pattern=new Input();definition.value="flags_32";
  const p=draft(),row=p.registers[1];let edits=0;
  const c=vm.createContext({project:p,detailIndex:1,detailKind:{value:"bitset"},detailBitset:definition,detailBitsetHex:field,
-  HTMLInputElement:Input,unsigned:core.unsigned,escapeHtml:value=>value,$:()=>container,recordEdit:()=>edits++});
- vm.runInContext(["bitsetHex","updateBitsetSelection","renderBitsetDefaultBits"].map(name=>editorFunction(source,name)).join("\n"),c);
+  HTMLInputElement:Input,unsigned:core.unsigned,escapeHtml:value=>value,$:id=>id==="bitset-detail-pattern"?pattern:container,recordEdit:()=>edits++});
+ vm.runInContext(["bitsetHex","bitIsSet","renderBitsetPattern","updateBitsetSelection","renderBitsetDefaultBits"].map(name=>editorFunction(source,name)).join("\n"),c);
  const start=source.indexOf('detailBitset.addEventListener("change"');const end=source.indexOf("const htmlTemplate",start);
  vm.runInContext(source.slice(start,end),c);
- field.value="0x80000004";field.events.input();assert.equal(row.bitsetDomain.default,0x80000004);assert.match(container.innerHTML,/data-default-bit="31" checked/);
+ field.value="0x80000004";field.events.input();assert.equal(row.bitsetDomain.default,0x80000004);assert.match(container.innerHTML,/data-default-bit="31"[^>]* checked/);
+ assert.match(pattern.innerHTML,/>31<\/span><span class="bitset-value" data-value="1">1/);
+ assert.match(pattern.innerHTML,/>2<\/span><span class="bitset-value" data-value="1">1/);
  let checkbox=new Input();checkbox.dataset.defaultBit="31";checkbox.checked=false;container.events.input({target:checkbox});
  assert.equal(field.value,"0x00000004");assert.equal(row.bitsetDomain.default,4);
+ assert.match(pattern.innerHTML,/>31<\/span><span class="bitset-value" data-value="0">0/);
  checkbox.checked=true;container.events.input({target:checkbox});assert.equal(field.value,"0x80000004");
  field.value="0xFFFFFFFF";field.events.input();assert.equal(row.bitsetDomain.default,0xffffffff);
- assert.match(container.innerHTML,/data-default-bit="0" checked/);assert.match(container.innerHTML,/data-default-bit="31" checked/);
+ assert.match(container.innerHTML,/data-default-bit="0"[^>]* checked/);assert.match(container.innerHTML,/data-default-bit="31"[^>]* checked/);
  checkbox.dataset.defaultBit="0";checkbox.checked=false;container.events.input({target:checkbox});assert.equal(field.value,"0xFFFFFFFE");
  field.value="invalid";field.events.input();assert.equal(core.inspectProject(p).validated,null);assert.equal(row.bitsetDomain.default,0xfffffffe);assert.ok(edits>=6);
 });
 
 test("HTML draft loader rejects old drafts and preserves current unfinished bitset forms",()=>{
  const {source}=editorSource();
- const names=["isObject","isList","TEXT_FIELDS","FLAGS","decodeEnum","decodeBitset"];
+ const names=["isObject","isList","TEXT_FIELDS","FLAGS","decodeEnum","decodeBitset","decodeGroupValidationDefs","registerTypeFromName"];
  const c=vm.createContext(Object.fromEntries(names.map(name=>[name,vm.runInContext(name,core)])));
  vm.runInContext(editorFunction(source,"parseHtmlDraft"),c);
  const old={version:1,sourceName:"old.json",project:core.sampleProject(),enumForm:null};delete old.project.bitsetDefs;
  for(const row of old.project.registers)delete row.bitsetDomain;
  assert.throws(()=>c.parseHtmlDraft(JSON.stringify(old)));
- const current={version:2,sourceName:"bits.json",project:draft(),enumForm:null,bitsetForm:{index:null,id:"pending",label:"Pending",width:"32",bits:[{bit:"",id:"",label:""}]}};
+ const current={version:4,sourceName:"bits.json",project:draft(),enumForm:null,bitsetForm:{index:null,id:"pending",label:"Pending",width:"32",bits:[{bit:"",id:"",label:""}]}};
+ const typeNames=vm.runInContext("REGISTER_TYPE_NAMES",core);
+ current.project.registers.forEach(row=>{row.type=typeNames[row.type];});
  assert.deepEqual(plain(c.parseHtmlDraft(JSON.stringify(current)).bitsetForm),current.bitsetForm);
  current.bitsetForm.bits[0].bit=31;assert.throws(()=>c.parseHtmlDraft(JSON.stringify(current)));
 });
