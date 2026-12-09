@@ -102,9 +102,7 @@ function refreshHtmlSaveState() {
     } else window.removeEventListener("beforeunload", confirmLeavingHtml);
     htmlDirty = dirty;
   }
-  const state = $("html-save-state");
-  state.dataset.dirty = String(dirty);
-  state.textContent = htmlSaving ? "保存中" : dirty ? "未保存" : "保存済み";
+  saveHtmlButton.toggleAttribute("data-saving", htmlSaving);
   saveHtmlButton.disabled = htmlSaving || !dirty;
   restoreHtmlButton.disabled = htmlSaving;
   $("open-json", HTMLButtonElement).disabled = htmlSaving;

@@ -44,8 +44,8 @@ export async function renderEditorReadme() {
     if (!url.href.startsWith(imageDirectory.href) || !url.pathname.endsWith(".svg")) {
       throw new Error(`README image must be a local SVG in images/readme/: ${src}`);
     }
-    const svg = await readFile(url);
-    image.attrSet("src", "data:image/svg+xml;base64," + svg.toString("base64"));
+    const svg = (await readFile(url, "utf8")).replace(/\r\n?/g, "\n");
+    image.attrSet("src", "data:image/svg+xml;base64," + Buffer.from(svg, "utf8").toString("base64"));
   }));
 
   const chapters = [];

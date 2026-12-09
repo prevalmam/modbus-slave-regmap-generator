@@ -174,7 +174,7 @@ function recordEdit() {
 
 function optionList(values: readonly string[], selected: string, display: Record<string, string> = {}) {
   const items = values.includes(selected) ? values : [selected, ...values];
-  return items.map(value => `<option value="${escapeHtml(value)}"${value === selected ? " selected" : ""}>${escapeHtml(display[value] ?? (value || "—"))}</option>`).join("");
+  return items.map(value => `<option value="${escapeHtml(value)}"${value === "" ? " disabled" : ""}${value === selected ? " selected" : ""}>${escapeHtml(display[value] ?? (value || "未選択"))}</option>`).join("");
 }
 
 const ENUM_MARKER = "(enum)";
@@ -558,21 +558,6 @@ function showCode() {
   code.scrollTop = 0;
 }
 
-function nextAddress() {
-  const ranges = project.registers.map((row, index) => ({
-    start: unsigned(row.address), count: inspection.counts[index]
-  })).filter((range): range is {start: number; count: number} => range.start !== null && range.start <= 65535 && range.count !== null)
-    .sort((a, b) => a.start - b.start);
-  const end = ranges.reduce((max, range) => Math.max(max, range.start + range.count), 0);
-  if (end <= 65535) return end;
-  let candidate = 0;
-  for (const range of ranges) {
-    if (range.start > candidate) return candidate;
-    candidate = Math.max(candidate, range.start + range.count);
-  }
-  return "";
-}
-
 function registerAddressOrder(row: DraftRegister) {
   const address = unsigned(row.address);
   if (address !== null && address <= 65535) return address;
@@ -662,7 +647,7 @@ $("sort-address").addEventListener("click", () => {
 });
 $("add-row").addEventListener("click", () => {
   const index = project.registers.length;
-  project.registers.push(draftRow({address: nextAddress()}));
+  project.registers.push(draftRow({address: "", type: "", access: "", min: "", max: "", default: ""}));
   clearRegisterFilters();
   renderTable();
   recordEdit();
@@ -723,7 +708,9 @@ $("register-body").addEventListener("input", event => {
   if (field === "type" || field === "access") {
     if (field === "type") {
       if (row.type !== "reserved" && (previousType === "string") !== (row.type === "string")) row.default = "";
-      if (row.type !== "reserved" && row.address.trim() !== UNUSED && !isOneOf(ACCESS, row.access)) row.access = "RW";
+      if (row.type !== "reserved" && row.address.trim() !== UNUSED && row.access !== "" && !isOneOf(ACCESS, row.access)) {
+        row.access = "RW";
+      }
     }
     renderTable();
     $("register-body").querySelector<HTMLSelectElement>(`tr[data-index="${index}"] [data-field="${field}"]`)?.focus({preventScroll: true});
