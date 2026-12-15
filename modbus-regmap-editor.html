@@ -334,7 +334,7 @@ button.row-flags-trigger {
 }
 .flag-legend > span, .detail-flag-caption { display: inline-flex; align-items: center; gap: var(--space-4); }
 td input, td select { width: 100%; min-height: 31px; padding: var(--space-4); }
-td:last-child, th:last-child { text-align: center; }
+.actions-last > :is(thead, tbody) > tr > :is(th, td):last-child { text-align: center; }
 .registers thead { position: sticky; top: 0; z-index: 3; background: var(--white); }
 .registers th { position: static; padding-inline: var(--column-padding); vertical-align: bottom; }
 .registers th[scope="colgroup"] { padding-block: var(--space-4); }
@@ -834,7 +834,7 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
         <h3 id="enum-members-title">選択肢</h3>
         <p class="enum-notes">Modbus値は通信で使う整数です。選択肢の並び順からは決まりません。</p>
         <div class="table-wrap" role="region" aria-labelledby="enum-members-title" tabindex="0">
-          <table class="enum-members">
+          <table class="actions-last enum-members">
             <thead><tr><th scope="col">選択肢ID</th><th scope="col">Modbus値</th><th scope="col">表示名</th><th scope="col">操作</th></tr></thead>
             <tbody id="enum-members"></tbody>
           </table>
@@ -859,7 +859,7 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
         <h3>ビット定義</h3>
         <div class="field-grid"><label>定義ID <input id="bitset-id" required pattern="[a-z][a-z0-9_]*"></label><label>表示名 <input id="bitset-label" required></label>
           <label>幅 <select id="bitset-width"><option value="16">16 bit</option><option value="32">32 bit</option></select></label></div>
-        <div class="table-wrap"><table class="enum-members bitset-members"><colgroup><col style="width:72px"><col><col><col style="width:128px"><col style="width:66px"></colgroup><thead><tr><th>番号</th><th>識別名</th><th>表示名</th><th>自動mask</th><th>操作</th></tr></thead><tbody id="bitset-bits"></tbody></table></div>
+        <div class="table-wrap"><table class="actions-last enum-members bitset-members"><colgroup><col style="width:72px"><col><col><col style="width:128px"><col style="width:66px"></colgroup><thead><tr><th>番号</th><th>識別名</th><th>表示名</th><th>自動mask</th><th>操作</th></tr></thead><tbody id="bitset-bits"></tbody></table></div>
         <div class="actions"><button type="button" class="small" id="bitset-add-bit">＋ ビットを追加</button><button type="submit" class="primary small">登録</button><span id="bitset-status" role="status"></span></div>
       </form>
     </div>
@@ -875,7 +875,7 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
         <button type="button" id="add-length">＋ 定義を追加</button>
       </div>
       <div class="table-wrap" role="region" aria-labelledby="length-list-title" tabindex="0">
-        <table><thead><tr><th scope="col">定義名</th><th scope="col">長さ</th><th scope="col">操作</th></tr></thead><tbody id="length-body"></tbody></table>
+        <table class="actions-last"><thead><tr><th scope="col">定義名</th><th scope="col">長さ</th><th scope="col">操作</th></tr></thead><tbody id="length-body"></tbody></table>
       </div>
     </section>
   </section>
@@ -889,7 +889,7 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
         </div>
       </div>
       <div class="table-wrap" role="region" aria-labelledby="group-validation-list-title" tabindex="0">
-        <table><thead><tr><th scope="col">グループID</th><th scope="col">表示名</th><th scope="col">所属数</th><th scope="col">操作</th></tr></thead><tbody id="group-validation-body"></tbody></table>
+        <table class="actions-last"><thead><tr><th scope="col">グループID</th><th scope="col">表示名</th><th scope="col">所属数</th><th scope="col">操作</th></tr></thead><tbody id="group-validation-body"></tbody></table>
       </div>
     </section>
   </section>
@@ -905,7 +905,7 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
         <button type="button" id="add-reset-group">＋ グループを追加</button>
       </div>
       <div class="table-wrap" role="region" aria-labelledby="reset-group-list-title" tabindex="0">
-        <table><thead><tr><th scope="col">グループID</th><th scope="col">表示名</th><th scope="col">操作</th></tr></thead><tbody id="reset-group-body"></tbody></table>
+        <table class="actions-last"><thead><tr><th scope="col">グループID</th><th scope="col">表示名</th><th scope="col">操作</th></tr></thead><tbody id="reset-group-body"></tbody></table>
       </div>
     </section>
   </section>
@@ -1804,15 +1804,58 @@ node tools/check-html.cjs product.html --compare before.html --out-dir generated
 <h2 id="readme-section-10" tabindex="-1">10. 開発クレジット</h2>
 <p>OpenAI Codexが、JSON／HTMLエディターとC/H生成機能の実装、公開APIの設計、検証、ドキュメント作成を支援しています。</p>
 <h2 id="readme-section-11" tabindex="-1">11. 生成コードの品質について</h2>
-<p>本生成器では、生成コードの可読性・保守性・信頼性の向上を目的として、自主的に以下の取り組みを行っています。</p>
-<ul>
-<li>MISRA C:2012を参考とした静的解析および指摘事項の是正</li>
-<li>動的メモリ確保、制御構造の複雑化などに対する独自規約の策定と機械的な検査</li>
-<li>生成コードの振る舞いを維持するための回帰テスト</li>
-</ul>
-<p>設計上の理由から指摘事項を許容する場合は、その理由と適用条件を「設計判断・規約対応」に記載しています。</p>
-<p>生成器の開発者向けに、サンプルと合成データを使う検査キットを <code>quality/</code> に同梱しています。実行方法は <code>quality/README.txt</code> を参照してください。通常のレジスタ編集やC/H出力では、入力チェックだけが動作し、検査キットは手動で実行できます。</p>
-<p>なお、本生成器はMISRA C:2012への完全準拠を保証するものではありません。最終的な適合性の判断および必要な逸脱の承認は、利用プロジェクトで行ってください。</p>
+<h3>生成コードの設計方針</h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>方針</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>コーディング規約</td>
+<td>MISRA C:2012を参考に静的解析を行い、指摘を是正する</td>
+</tr>
+<tr>
+<td>動的メモリ確保</td>
+<td>ヒープを使用しない</td>
+</tr>
+<tr>
+<td><code>goto</code>文</td>
+<td>使用しない</td>
+</tr>
+<tr>
+<td>制御構造のネスト</td>
+<td>関数内で最大3段とする（生成器独自の上限）</td>
+</tr>
+<tr>
+<td><code>return</code>文</td>
+<td>関数の途中で戻らず、戻り口を末尾の1か所にまとめる</td>
+</tr>
+<tr>
+<td>波括弧</td>
+<td>条件分岐やループの本体を <code>{ }</code> で囲む</td>
+</tr>
+<tr>
+<td><code>else if</code>の連鎖</td>
+<td>末尾に <code>else</code> を置く</td>
+</tr>
+<tr>
+<td><code>switch</code>文</td>
+<td><code>default</code> を置く</td>
+</tr>
+<tr>
+<td>処理しない分岐</td>
+<td>最終の <code>else</code> や <code>default</code> に <code>/* @no_action */</code> と明記する</td>
+</tr>
+</tbody>
+</table>
+<p>ネストは、条件分岐やループが入れ子になるたびに1段と数えます。例えば、<code>for</code> の中に <code>if</code> があり、その中に <code>switch</code> があれば3段です。同じ階層に続く <code>else if</code> や <code>switch</code> 内の <code>case</code> は段数に加えません。</p>
+<h3>検査と設計判断</h3>
+<p>生成器の開発時に、サンプルと合成データから生成したC/Hを機械的に検査し、振る舞いを確認する回帰テストを行います。検査キットは <code>quality/</code> に同梱しています。実行方法は <code>quality/README.txt</code> を参照してください。通常のレジスタ編集やC/H出力では、検査キットは起動しません。</p>
+<p>設計上の理由から指摘を許容する場合は、その理由と適用条件を「設計判断・規約対応」タブに記載しています。規則を選ぶと、具体的な判断例を確認できます。</p>
+<p>本生成器はMISRA C:2012への完全準拠を保証するものではありません。最終的な適合性の判断および必要な逸脱の承認は、利用プロジェクトで行ってください。</p>
 </article>
   </section>
   <section class="editor-panel" id="decisions-panel" role="tabpanel" aria-labelledby="decisions-tab" hidden>

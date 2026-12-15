@@ -320,7 +320,7 @@ button.row-flags-trigger {
 }
 .flag-legend > span, .detail-flag-caption { display: inline-flex; align-items: center; gap: var(--space-4); }
 td input, td select { width: 100%; min-height: 31px; padding: var(--space-4); }
-td:last-child, th:last-child { text-align: center; }
+.actions-last > :is(thead, tbody) > tr > :is(th, td):last-child { text-align: center; }
 .registers thead { position: sticky; top: 0; z-index: 3; background: var(--white); }
 .registers th { position: static; padding-inline: var(--column-padding); vertical-align: bottom; }
 .registers th[scope="colgroup"] { padding-block: var(--space-4); }
@@ -820,7 +820,7 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
         <h3 id="enum-members-title">選択肢</h3>
         <p class="enum-notes">Modbus値は通信で使う整数です。選択肢の並び順からは決まりません。</p>
         <div class="table-wrap" role="region" aria-labelledby="enum-members-title" tabindex="0">
-          <table class="enum-members">
+          <table class="actions-last enum-members">
             <thead><tr><th scope="col">選択肢ID</th><th scope="col">Modbus値</th><th scope="col">表示名</th><th scope="col">操作</th></tr></thead>
             <tbody id="enum-members"></tbody>
           </table>
@@ -845,7 +845,7 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
         <h3>ビット定義</h3>
         <div class="field-grid"><label>定義ID <input id="bitset-id" required pattern="[a-z][a-z0-9_]*"></label><label>表示名 <input id="bitset-label" required></label>
           <label>幅 <select id="bitset-width"><option value="16">16 bit</option><option value="32">32 bit</option></select></label></div>
-        <div class="table-wrap"><table class="enum-members bitset-members"><colgroup><col style="width:72px"><col><col><col style="width:128px"><col style="width:66px"></colgroup><thead><tr><th>番号</th><th>識別名</th><th>表示名</th><th>自動mask</th><th>操作</th></tr></thead><tbody id="bitset-bits"></tbody></table></div>
+        <div class="table-wrap"><table class="actions-last enum-members bitset-members"><colgroup><col style="width:72px"><col><col><col style="width:128px"><col style="width:66px"></colgroup><thead><tr><th>番号</th><th>識別名</th><th>表示名</th><th>自動mask</th><th>操作</th></tr></thead><tbody id="bitset-bits"></tbody></table></div>
         <div class="actions"><button type="button" class="small" id="bitset-add-bit">＋ ビットを追加</button><button type="submit" class="primary small">登録</button><span id="bitset-status" role="status"></span></div>
       </form>
     </div>
@@ -861,7 +861,7 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
         <button type="button" id="add-length">＋ 定義を追加</button>
       </div>
       <div class="table-wrap" role="region" aria-labelledby="length-list-title" tabindex="0">
-        <table><thead><tr><th scope="col">定義名</th><th scope="col">長さ</th><th scope="col">操作</th></tr></thead><tbody id="length-body"></tbody></table>
+        <table class="actions-last"><thead><tr><th scope="col">定義名</th><th scope="col">長さ</th><th scope="col">操作</th></tr></thead><tbody id="length-body"></tbody></table>
       </div>
     </section>
   </section>
@@ -875,7 +875,7 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
         </div>
       </div>
       <div class="table-wrap" role="region" aria-labelledby="group-validation-list-title" tabindex="0">
-        <table><thead><tr><th scope="col">グループID</th><th scope="col">表示名</th><th scope="col">所属数</th><th scope="col">操作</th></tr></thead><tbody id="group-validation-body"></tbody></table>
+        <table class="actions-last"><thead><tr><th scope="col">グループID</th><th scope="col">表示名</th><th scope="col">所属数</th><th scope="col">操作</th></tr></thead><tbody id="group-validation-body"></tbody></table>
       </div>
     </section>
   </section>
@@ -891,7 +891,7 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
         <button type="button" id="add-reset-group">＋ グループを追加</button>
       </div>
       <div class="table-wrap" role="region" aria-labelledby="reset-group-list-title" tabindex="0">
-        <table><thead><tr><th scope="col">グループID</th><th scope="col">表示名</th><th scope="col">操作</th></tr></thead><tbody id="reset-group-body"></tbody></table>
+        <table class="actions-last"><thead><tr><th scope="col">グループID</th><th scope="col">表示名</th><th scope="col">操作</th></tr></thead><tbody id="reset-group-body"></tbody></table>
       </div>
     </section>
   </section>
