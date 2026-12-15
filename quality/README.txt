@@ -25,6 +25,9 @@ Clang はホスト環境で C89 の構文を検査します。Cppcheck には ru
 （int 16 ビット、long とポインター 32 ビット）と include/ の簡易宣言を渡します。
 この宣言は解析専用です。生成したコードのビルドには対象環境の標準ヘッダーを使います。
 
+Clang が生成コード内の未使用の static 関数を検出した場合は、-Werror=unused-function で
+その構成を不合格にします。対象の関数名と行番号は analysis.json の syntax_error に記録します。
+
 quick は matrix.json の代表構成、regression は regression/cases.json の再発監視対象、
 full はこれらを含む全構成です。新しい回帰条件は構成 ID と理由を追加して保存します。
 追加の入力は cases/extra.json に定義します。問題のある出力を期待値として固定しません。

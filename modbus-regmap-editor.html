@@ -3700,16 +3700,7 @@ const PARSER_SOURCE = String.raw `#include "modbus_parser.h"
 #define MODBUS_REG_SIZE_BYTES    (${REGISTER_BYTES}U)
 #define MODBUS_MAX_DATA_LENGTH   (MODBUS_WRITE_MULTI_MAX_REGS * MODBUS_REG_SIZE_BYTES)
 
-#define FLOAT_EPSILON (1.0e-6f)
-
-static int check_range_float(float val, float min, float max);
-static int check_range_uint16(uint16_t val, uint16_t min, uint16_t max);
-static int check_range_uint32(uint32_t val, uint32_t min, uint32_t max);
-
-
 static void modbus_send_write_single_ack(uint8_t slave_addr, uint16_t addr, const uint8_t *value);
-
-static int is_float_equal(float a, float b);
 
 static void modbus_send_frame(uint8_t slave_addr, const uint8_t *frame, uint16_t length);
 
@@ -3724,12 +3715,6 @@ int handle_modbus_read(uint8_t slave_addr, uint16_t start_addr, uint16_t num_reg
 static const reg_table_entry_t *find_read_entry_at_address(uint16_t address,
                                                          uint16_t end_addr,
                                                          uint16_t *cursor);
-
-int is_float_equal(float a, float b)
-{
-    float diff = a - b;
-    return (diff < FLOAT_EPSILON) && (diff > -FLOAT_EPSILON);
-}
 
 static const reg_table_entry_t *find_read_entry_at_address(uint16_t address,
                                                          uint16_t end_addr,
@@ -4112,21 +4097,6 @@ void modbus_send_echo_response(uint8_t slave_addr, const uint8_t *rx_buf, uint16
 
         modbus_send_frame(slave_addr, frame, frame_len);
     }
-}
-
-int check_range_float(float val, float min, float max)
-{
-    return ((val >= min) && (val <= max)) ? 1 : 0;
-}
-
-int check_range_uint16(uint16_t val, uint16_t min, uint16_t max)
-{
-    return ((val >= min) && (val <= max)) ? 1 : 0;
-}
-
-int check_range_uint32(uint32_t val, uint32_t min, uint32_t max)
-{
-    return ((val >= min) && (val <= max)) ? 1 : 0;
 }
 
 @ATOMIC@void modbus_send_write_multi_ack(uint8_t slave_addr, uint16_t start_addr, uint16_t num_regs)

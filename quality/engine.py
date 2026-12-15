@@ -81,6 +81,12 @@ def invoke(exe, work, flags, files, config=False, slave=False):
     return xml.find("cppcheck").attrib["version"], errors
 
 
+def check_c89(clang, work, units):
+    return subprocess.run([clang, "-std=c89", "-fsyntax-only", "-pedantic-errors",
+                           "-Werror=declaration-after-statement", "-Werror=unused-function", *units],
+                          cwd=work, capture_output=True, timeout=120)
+
+
 class Engine:
     def __init__(self, cppcheck, clang):
         self.exe = cppcheck or "cppcheck"
@@ -127,9 +133,7 @@ class Engine:
         if digest(catalog) != manifest["files"][catalog.name]["sha256"]:
             raise ValueError("設計判断のハッシュ不一致")
         units = [x for x in inputs if x.endswith(".c")]
-        proc = subprocess.run([self.clang, "-std=c89", "-fsyntax-only", "-pedantic-errors",
-                               "-Werror=declaration-after-statement", *units],
-                              cwd=work, capture_output=True, timeout=120)
+        proc = check_c89(self.clang, work, units)
         result = {"manifest":info["body_sha256"], "units":len(units), "input_count":len(inputs),
                   "issues":[], "outside":{}, "syntax":"PASS", "analysis":"INCOMPLETE"}
         if proc.returncode:

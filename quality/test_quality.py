@@ -1,16 +1,30 @@
 """Tests for the quality runner itself, independent of the state of generated C."""
+import shutil
 import unittest
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from cases import HERE, cases, read
 from decisions import decide
 from evaluate import assess, coverage, worst
-from engine import generate
+from engine import check_c89, generate
 
 
 class QualityTests(unittest.TestCase):
     def setUp(self):
         self.matrix = read(HERE / "matrix.json")
+
+    @unittest.skipUnless(shutil.which("clang"), "Clang required")
+    def test_unused_static_function_is_an_error(self):
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "probe.c"
+            helper = "static int helper(void) { return 1; }\n"
+            source.write_text(helper, encoding="utf-8")
+            unused = check_c89("clang", tmp, [source.name])
+            self.assertNotEqual(unused.returncode, 0)
+            self.assertIn(b"-Wunused-function", unused.stderr)
+            source.write_text(helper + "int entry(void) { return helper(); }\n", encoding="utf-8")
+            used = check_c89("clang", tmp, [source.name])
+            self.assertEqual(used.returncode, 0, used.stderr)
 
     def test_toggles_and_modes(self):
         specs = cases(self.matrix, "full")
