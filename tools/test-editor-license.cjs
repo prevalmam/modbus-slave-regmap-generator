@@ -14,6 +14,7 @@ const draftSlot = /(<script id="html-project-data" type="application\/json">)([^
 const licenseSlot = /<pre id="license-text" lang="en">([\s\S]*?)<\/pre>/;
 const fontStyleSlot = /<style id="editor-fonts">([\s\S]*?)<\/style>/;
 const readmeSlot = /<article class="readme-article">([\s\S]*?)<\/article>/;
+const decisionsSlot = /<section [^>]*id="decisions-panel"[^>]*>([\s\S]*?)<\/section>/;
 const escaped = text => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 test("standalone HTML contains the complete unchanged LICENSE and accessible dialog controls", () => {
@@ -42,6 +43,7 @@ test("HTML rebuilding retains the documentation, license and saved definition on
     const html = fs.readFileSync(path.join(directory, "modbus-regmap-editor.html"), "utf8");
     assert.equal(html.match(licenseSlot)[1], escaped(license));
     assert.equal(html.match(readmeSlot)[1], original.match(readmeSlot)[1]);
+    assert.equal(html.match(decisionsSlot)[1], original.match(decisionsSlot)[1]);
     assert.equal(html.match(draftSlot)[2], original.match(draftSlot)[2]);
     const embeddedFonts = [...html.match(fontStyleSlot)[1].matchAll(/data:font\/woff2;base64,([^\"]+)/g)];
     for (const [index, name] of ["noto-sans-jp", "noto-sans-mono"].entries()) {
@@ -80,5 +82,6 @@ test("the actual HTML save handler retains the full license while updating embed
   assert.equal(disk.match(licenseSlot)[1], escaped(license));
   assert.equal(disk.match(fontStyleSlot)[1], original.match(fontStyleSlot)[1]);
   assert.equal(disk.match(readmeSlot)[1], original.match(readmeSlot)[1]);
+  assert.equal(disk.match(decisionsSlot)[1], original.match(decisionsSlot)[1]);
   assert.equal(JSON.parse(disk.match(draftSlot)[2]).project.registers[0].summary, "edited");
 });

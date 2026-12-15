@@ -1,5 +1,5 @@
-type EditorTab = "register" | "enum" | "bitset" | "length" | "group-validation" | "reset-group" | "readme";
-const editorTabs: readonly EditorTab[] = ["register", "enum", "bitset", "length", "group-validation", "reset-group", "readme"];
+type EditorTab = "register" | "enum" | "bitset" | "length" | "group-validation" | "reset-group" | "readme" | "decisions";
+const editorTabs: readonly EditorTab[] = ["register", "enum", "bitset", "length", "group-validation", "reset-group", "readme", "decisions"];
 
 function showEditorTab(active: EditorTab) {
   for (const name of editorTabs) {

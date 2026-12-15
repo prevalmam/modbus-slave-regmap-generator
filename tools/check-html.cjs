@@ -71,6 +71,9 @@ function checkHtml(filename, {compare, outDir} = {}) {
   if (report.ok) {
     const files = generate(current);
     report.generatedFiles = Object.keys(files);
+    if (typeof current.context.generatedIdentifierStats === "function") {
+      report.identifierStats = plain(vm.runInContext("generatedIdentifierStats(generatedFiles)", current.context, {timeout: 5000}));
+    }
     if (compare) {
       const before = inspectHtml(fs.readFileSync(path.resolve(compare), "utf8"));
       if (before.errors.length) throw Error("Comparison HTML is invalid: " + JSON.stringify(before.errors));

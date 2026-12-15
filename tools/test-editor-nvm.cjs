@@ -39,6 +39,11 @@ function maximum(draft, expected) {
   assert.ok(header.indexOf("#define NVM_OFFSET_UNUSED") < matches[0].index);
   assert.ok(matches[0].index < header.indexOf("#endif"));
   assert.ok(!header.includes("@NVM_MAX_ENTRY_SIZE_BYTES@"));
+  const count = draft.registers.length;
+  assert.ok(files["modbus_reg_map_slave_internal.h"].includes("#define MODBUS_REG_TABLE_COUNT (" + count + "U)\n"));
+  assert.ok(files["modbus_reg_map_slave_internal.h"].includes("extern const reg_table_entry_t g_reg_table_slave[MODBUS_REG_TABLE_COUNT];"));
+  const table = files["modbus_reg_map_slave.c"].split("g_reg_table_slave[MODBUS_REG_TABLE_COUNT] = {")[1].split("\n};")[0];
+  assert.equal([...table.matchAll(/^    \{$/gm)].length, count);
   return files;
 }
 
@@ -49,14 +54,53 @@ for (const [type, bytes] of [["uint16_t", 2], ["uint32_t", 4], ["float", 4]]) {
   });
 }
 
+test("table holds typed element indices and public headers hide the pools", () => {
+  const files = maximum(project([
+    row("uint16_t", 1), row("float", 2, 8, "samples", 10), row("string", 12, 16, "label", 20)
+  ]), 12);
+  const source = files["modbus_reg_map_slave.c"];
+  const [definitions, table] = source.split("const reg_table_entry_t g_reg_table_slave[MODBUS_REG_TABLE_COUNT] = {");
+  assert.ok(table);
+  const internal = files["modbus_reg_map_slave_internal.h"];
+  assert.doesNotMatch(files["modbus_reg_map_slave.h"], /g_mb_|value_index/);
+  assert.doesNotMatch(internal, /void\s*\*/);
+  for (const [i, [type, name, count, suffix]] of [["uint16_t", "value", 1, "uint16"],
+      ["float", "samples", 2, "float"], ["char", "label", 12, "string"]].entries()) {
+    const slot = "MB_I" + i + "_" + name;
+    assert.ok(internal.includes("#define " + slot + " (0U)"));
+    assert.ok(table.includes("\n        " + slot + ","));
+    for (const prefix of type === "char" ? ["default"] : ["default", "min", "max"]) {
+      const symbol = "g_mb_" + prefix + "_" + suffix;
+      assert.ok(definitions.includes("const " + type + " " + symbol + "[" + count + "] = "), symbol);
+    }
+  }
+});
+
 test("strings use the fixed field length without an extra terminator", () => {
-  maximum(project([row("string", 12)]), 12);
+  const files = maximum(project([row("string", 12)]), 12);
+  assert.match(files["modbus_reg_map_slave.c"], /sizeof\(char\) \* 12U,/);
 });
 
 test("length macros are resolved for arrays and strings", () => {
   for (const [type, bytes] of [["uint16_t", 12], ["string", 6]]) {
-    maximum(project([row(type, "VALUE_COUNT")], [{name: "VALUE_COUNT", length: "6"}]), bytes);
+    const files = maximum(project([row(type, "VALUE_COUNT")], [{name: "VALUE_COUNT", length: "6"}]), bytes);
+    if (type === "string") assert.match(files["modbus_reg_map_slave.c"], /sizeof\(char\) \* VALUE_COUNT,/);
   }
+});
+
+test("reserved rows keep their slot without an index macro and public sizes stay available", () => {
+  const files = maximum(project([
+    row("string", 4, 0, "label"), row("reserved", 3, "-", "gap", 10),
+    row("uint16_t", 1, "-", "after_gap", 20)
+  ]), 4);
+  const index = files["modbus_reg_idx_slave.h"];
+  assert.doesNotMatch(index, /MODBUS_IDX_gap/);
+  assert.match(index, /^#define MODBUS_IDX_after_gap  \(2\)$/m);
+  assert.match(files["modbus_reg_map_slave.c"], /REG_TYPE_RESERVED/);
+  const output = Object.values(files).join("\n");
+  assert.doesNotMatch(output, /\b(?:NVM_MAX_OFFSET|MODBUS_SINGLE_REG_DATA_LENGTH|MODBUS_DIAG_SUBFUNC_RETURN_QUERY|MODBUS_IDX_gap)\b/);
+  assert.match(output, /#define MODBUS_label_MAX_LENGTH\s+\(4U\)/);
+  assert.match(output, /#define MODBUS_label_BUFFER_SIZE\s+\(MODBUS_label_MAX_LENGTH \+ 1U\)/);
 });
 
 test("larger RAM-only and reserved entries do not increase the maximum", () => {
@@ -74,23 +118,47 @@ test("no NVM entries emit zero; an empty table stays an invalid UI input", () =>
   assert.match(files["modbus_reg_map_slave.h"], /^#define NVM_MAX_ENTRY_SIZE_BYTES \(0U\)$/m);
 });
 
+test("NVM validation copies complete numeric values through byte pointers", () => {
+  const draft = project([row("uint16_t", 2)]);
+  const source = maximum(draft, 4)["modbus_reg_nvm_slave.c"];
+  for (const type of ["uint16_t", "uint32_t", "float"]) {
+    const offset = "(uint16_t)(i * (uint16_t)sizeof(" + type + "))";
+    assert.ok(source.includes("memcpy((unsigned char *)&value, &data[" + offset + "], sizeof(value));"), type);
+  }
+});
+
 test("enum registers contribute their uint16 wire size", () => {
   const draft = project([row("uint16_t", 1)]);
   draft.enums = [{id: "mode", label: "Mode", members: [{id: "off", value: 0, label: "Off"}]}];
   draft.registers[0].enumDomain = {kind: "enum", enumId: "mode", defaultMemberId: "off"};
   const files = maximum(draft, 2);
   assert.ok(files["modbus_reg_enums_slave.h"]);
+  assert.ok(files["modbus_reg_nvm_slave.c"].includes("memcpy((unsigned char *)&raw, data, sizeof(raw));"));
 });
 
-test("the generated macro cannot be reused as a variable or length macro", () => {
-  const name = "NVM_MAX_ENTRY_SIZE_BYTES";
-  for (const draft of [project([row("uint16_t", 1, 0, name)]),
-    project([row("uint16_t", name)], [{name, length: "1"}])]) {
-    const inspection = context.inspectProject(draft);
-    assert.equal(inspection.validated, null);
-    assert.ok(inspection.errors.some(error => error.text.includes(name)));
-  }
+test("string and numeric arrays expose their register index without element aliases", () => {
+  const files = maximum(project([
+    row("string", "FIELD_LEN", 0, "label"), row("uint16_t", "FIELD_LEN", 8, "samples", 10),
+    context.draftRow({address: "-", access: "-", name: "private_ram", nvmOffset: "-"})
+  ], [{name: "FIELD_LEN", length: "4"}]), 8);
+  const index = files["modbus_reg_idx_slave.h"];
+  assert.match(index, /^#define MODBUS_IDX_label  \(0\)$/m);
+  assert.doesNotMatch(index, /MODBUS_IDX_label_\d/);
+  assert.match(index, /^#define MODBUS_IDX_samples  \(1\)$/m);
+  assert.doesNotMatch(index, /MODBUS_IDX_samples_\d/);
+  assert.match(index, /^#define MODBUS_IDX_private_ram  \(2\)$/m);
 });
+
+for (const name of ["NVM_MAX_ENTRY_SIZE_BYTES", "MODBUS_REG_TABLE_COUNT"]) {
+  test(name + " cannot be reused as a variable or length macro", () => {
+    for (const draft of [project([row("uint16_t", 1, 0, name)]),
+      project([row("uint16_t", name)], [{name, length: "1"}])]) {
+      const inspection = context.inspectProject(draft);
+      assert.equal(inspection.validated, null);
+      assert.ok(inspection.errors.some(error => error.text.includes(name)));
+    }
+  });
+}
 
 test("enum members cannot collide with the generated macro", () => {
   const draft = project([]);
@@ -98,4 +166,12 @@ test("enum members cannot collide with the generated macro", () => {
   const inspection = context.inspectProject(draft);
   assert.equal(inspection.validated, null);
   assert.ok(inspection.errors.some(error => error.text.includes("NVM_MAX_ENTRY_SIZE_BYTES")));
+});
+
+test("storage generation rejects a missing type case or slot outside its pool", () => {
+  const entries = context.generatorEntries(context.inspectProject(project([row("uint16_t", 1)])).validated);
+  for (const invalid of [{enumType: "REG_TYPE_UNKNOWN"}, {start: 1}, {count: 0}, {bytes: 3}]) {
+    assert.throws(() => context.generateStorage([{...entries[0], ...invalid}]), /storage or type dispatch missing/);
+  }
+  assert.doesNotThrow(() => context.generateStorage(entries));
 });

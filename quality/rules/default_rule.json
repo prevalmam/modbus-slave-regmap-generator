@@ -1,0 +1,13 @@
+{
+  "id": "FLOW-002",
+  "name": "switch に default を置き、処理しない場合だけ @no_action を明記する（break 単独を含む）",
+  "tag": "@no_action",
+  "severity": "error",
+  "engine": "cppcheck",
+  "check": {
+    "default_missing": "misra-c2012-16.4",
+    "default_untagged": "slave_flow-defaultUntagged",
+    "default_conflict": "slave_flow-defaultConflict"
+  },
+  "allow_deviation": false
+}

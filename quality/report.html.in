@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="ui-mode" content="standard">
+<meta name="ui-rules-version" content="0.1.0">
+<meta name="ui-min-width" content="960">
+<meta name="ui-min-height" content="600">
+<title>Modbus Slave 生成器｜品質検査</title>
+<style id="design-tokens">:root {
+  --color-white: #FFFFFF;
+  --color-black: #1A202C;
+  --color-gray: #737373;
+  --color-yellow: #F5C400;
+  --color-orange: #C04E00;
+  --color-red: #C62828;
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-16: 16px;
+  --space-32: 32px;
+  --font-body: "Noto Sans JP", sans-serif;
+  --font-mono: "Noto Sans Mono", monospace;
+  --font-size-small: 12px;
+  --font-size-medium: 14px;
+  --font-size-large: 20px;
+  --ui-table-line: 1px;
+  --ui-accent: 3px;
+  --ui-page: 1440px;
+  --ui-control: 36px;
+  --ui-button: 104px;
+  --ui-filter: 120px;
+}</style>
+<style id="tool-style">
+@@FONTS@@
+:where(table,[role="grid"])[data-table-type] {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: max-content;
+  table-layout: auto;
+}
+:where(table,[role="grid"])[data-table-type] :is(th,td,[role="columnheader"],[role="rowheader"],[role="gridcell"]) {
+  padding: var(--space-8);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+:where(table,[role="grid"])[data-table-type] :is(thead th,[role="columnheader"]) {
+  border-bottom: var(--ui-table-line) solid var(--color-black);
+}
+:where(table,[role="grid"])[data-table-type] [data-column-type="identifier"],
+:where(table,[role="grid"])[data-table-type] [data-column-type="text"] {text-align:left}
+:where(table,[role="grid"])[data-table-type] [data-column-type="integer"],
+:where(table,[role="grid"])[data-table-type] [data-column-type="decimal"] {text-align:right}
+:where(table,[role="grid"])[data-table-type] [data-column-type="category"],
+:where(table,[role="grid"])[data-table-type] [data-column-type="action"] {text-align:center}
+:where(table,[role="grid"])[data-table-type] :is(td,th,[role="gridcell"],[role="rowheader"]):is([data-ui-role="id"],[data-ui-role="number"]) {font-family:var(--font-mono)}
+:where(table,[role="grid"])[data-table-type] [data-tone="gray"] {color:var(--color-gray)}
+:where(table,[role="grid"])[data-table-type] [data-tone="red"] {color:var(--color-red);font-weight:bold}
+[data-table-type] [data-tone="orange"] {color:var(--color-orange);font-weight:bold}
+[role="grid"]:not(table) {display:table}
+[role="grid"] [role="row"] {display:table-row}
+[role="grid"] :is([role="columnheader"],[role="rowheader"],[role="gridcell"]) {display:table-cell}
+*{box-sizing:border-box}
+body,button,select{background:var(--color-white);color:var(--color-black);font-size:var(--font-size-medium);font-family:var(--font-body)}
+body{margin:0;height:100dvh;overflow:hidden}
+main{margin:auto;padding:var(--space-16) var(--space-32);max-width:var(--ui-page);height:100%;display:grid;grid-template-rows:auto auto auto minmax(0,3fr) minmax(0,2fr);gap:var(--space-8)}
+header,nav,#counts{display:flex;align-items:center;gap:var(--space-16)}
+h1,h2,p,pre{margin:0}
+h1{font-size:var(--font-size-large)}
+h2{font-size:var(--font-size-medium);margin-bottom:var(--space-8)}
+small,#tip{font-size:var(--font-size-small)}
+code,pre,[data-ui-role]{font-family:var(--font-mono)}
+strong[data-status="FAIL"],strong[data-status="INCOMPLETE"],tr[data-status="FAIL"] td:first-child,tr[data-status="INCOMPLETE"] td:first-child{color:var(--color-red)}
+button,select{height:var(--ui-control);border:var(--ui-table-line) solid var(--color-gray);border-radius:0;cursor:pointer}
+button{width:var(--ui-button);border:0;border-bottom:var(--ui-accent) solid var(--color-white)}
+button[aria-pressed=true]{font-weight:bold;border-bottom-color:var(--color-black)}
+select{width:var(--ui-filter)}
+#list,#detail{min-width:0;overflow:auto;border-top:var(--ui-table-line) solid var(--color-black)}
+#detail{padding:var(--space-16) var(--space-8)}
+table thead th{position:sticky;top:0;background:var(--color-white);z-index:1}
+tbody tr{cursor:pointer}
+tbody tr:hover td:first-child{text-decoration:underline}
+tbody tr[aria-selected=true] td:first-child{box-shadow:inset var(--ui-accent) 0 var(--color-black);font-weight:bold}
+tbody tr:focus-visible{outline:var(--ui-table-line) solid var(--color-black);outline-offset:0}
+#detail pre{font-size:var(--font-size-small);white-space:pre-wrap;overflow-wrap:anywhere;margin-top:var(--space-8)}
+#empty{padding:var(--space-16)}
+</style>
+<script type="application/json" id="ui-components">{"view":{"description":"集計の切替"},"filter":{"description":"判定の絞り込み"}}</script>
+<main>
+<header><h1>Modbus Slave 生成器　品質検査</h1><code id="mode"></code><strong id="verdict"></strong></header>
+<div id="counts"></div>
+<nav aria-label="表示">
+<button data-ui-type="view">構成別</button><button data-ui-type="view">指摘別</button><button data-ui-type="view">網羅状況</button>
+<select id="filter" data-ui-type="filter" aria-label="判定で絞り込み"></select>
+<small id="tip"></small>
+</nav>
+<div id="list"><table data-table-type="record" aria-label="検査結果"><thead></thead><tbody></tbody></table><p id="empty" hidden>該当する行はありません。</p></div>
+<section id="detail" aria-live="polite"><h2></h2><p></p><pre></pre></section>
+</main>
+@@LICENSES@@
+<script type="application/json" id="payload">@@DATA@@</script>
+<script>
+// Pass the full unfiltered display strings, including rows on other pages.
+window.TechnicalTable = (() => {
+  const models = new WeakMap();
+  function prepare(table, rules, rows, options={}) {
+    models.get(table)?.controller.abort();
+    const controller=new AbortController(), signal=controller.signal;
+    const matrix=table.dataset.tableType==='matrix';
+    const native=table.localName==='table';
+    const grid=native?[]:[...table.querySelectorAll('[role="row"]')];
+    const heads=native?[...table.tHead.rows[0].cells]:[...grid[0].children];
+    const rendered=native?[...table.tBodies].flatMap(b=>Array.from(b.rows,r=>[...r.cells])):
+      grid.slice(1).map(r=>[...r.children]);
+    const cols = heads.map(h => h.dataset.columnType);
+    for (const row of rendered) {
+      row.forEach((td,i) => {
+        const type = cols[i], state = rules.states[td.dataset.state || 'value'];
+        td.dataset.columnType = type;
+        delete td.dataset.tone;
+        if(td.dataset.uiRole==='number'||td.dataset.uiRole==='id')delete td.dataset.uiRole;
+        if (state?.tone) td.dataset.tone = state.tone;
+        if (rules.columns[type]?.mono && !state?.tone)
+          td.dataset.uiRole = type==='identifier'?'id':'number';
+      });
+    }
+    const model = {rows, widths:null, controller, options};
+    const refresh=matrix?TechnicalMatrix.bind(table,heads,rendered,signal):null;
+    models.set(table,model);
+    function fit() {
+      if(models.get(table)!==model) return;
+      const ctx = document.createElement('canvas').getContext('2d');
+      const names=[];
+      const widths = heads.map((h,i) => {
+        const cells = rendered.map(r=>r[i]).filter(Boolean);
+        const sample = cells.find(c=>!c.dataset.tone);
+        const body = getComputedStyle(table), hd=getComputedStyle(h);
+        const measure = (font,text) => {
+          ctx.font=font.fontWeight+' '+font.fontSize+' '+font.fontFamily;
+          return ctx.measureText(text).width;
+        };
+        const font=sample? getComputedStyle(sample):{
+          fontSize:body.fontSize, fontWeight:body.fontWeight,
+          fontFamily: rules.columns[cols[i]]?.mono?body.getPropertyValue('--font-mono'):body.fontFamily
+        };
+        const values=new Set(rows.map(r=>String(r[i])));
+        let left=0,right=0,max=0;
+        for(const v of values){
+          if(cols[i]==='decimal' && new RegExp(rules.patterns.decimal).test(v)){
+            const j=v.indexOf('.');
+            left=Math.max(left,measure(font,j<0?v:v.slice(0,j)));
+            right=Math.max(right,measure(font,j<0?'':v.slice(j)));
+          }else max=Math.max(max,measure(font,v));
+        }
+        for(const c of cells){
+          if(c.dataset.tone)max=Math.max(max,measure(getComputedStyle(c),c.innerText));
+          if(c.firstElementChild && !c.firstElementChild.hasAttribute('data-axis-guide') && !c.firstElementChild.hasAttribute("data-decimal-spacer"))max=Math.max(max,c.firstElementChild.getBoundingClientRect().width);
+          if(cols[i]==='decimal' && !c.dataset.tone){
+            const v=c.textContent,j=v.indexOf('.');
+            let spacer=c.querySelector('[data-decimal-spacer]');
+            if(!spacer){
+              spacer=document.createElement('span');
+              spacer.dataset.decimalSpacer='';
+              spacer.setAttribute('aria-hidden','true');
+              spacer.style.display='inline-block';
+              c.append(spacer);
+            }
+            spacer.style.width=Math.max(0,right-measure(font,j<0?'':v.slice(j)))+'px';
+          }
+        }
+        const pad=parseFloat(hd.paddingLeft)+parseFloat(hd.paddingRight);
+        const name=matrix&&i?h.querySelector('[data-axis-name]'):null;
+        const id=name?h.querySelector('[data-axis-id]'):null;
+        if(id)id.dataset.uiRole='id';
+        names[i]=Math.ceil((name?measure(getComputedStyle(name),name.textContent):measure(hd,h.textContent))+pad);
+        const label=name?(id?measure(getComputedStyle(id),id.textContent):0):measure(hd,h.textContent);
+        const width=Math.ceil(Math.max(max,left+right,label)+pad);
+        h.style.width=width+'px';
+        return width;
+      });
+      if(matrix){
+        model.widths=TechnicalMatrix.fit(table,heads,widths,names);
+        refresh();
+        return;
+      }
+      table.style.width=widths.reduce((a,b)=>a+b,0)+'px';
+      model.widths=widths;
+    }
+    fit();
+    document.fonts.ready.then(fit);
+    if(matrix){
+      let width=table.parentElement.clientWidth;
+      const resize=new ResizeObserver(()=>{
+        if(width!==table.parentElement.clientWidth){width=table.parentElement.clientWidth;fit()}
+      });
+      resize.observe(table.parentElement);
+      signal.addEventListener('abort',()=>resize.disconnect(),{once:true});
+    }
+    return model;
+  }
+  // Verify the full data set, including pages that have not been rendered.
+  function checkRows(rules,cols,rows,kind="record"){
+    const issues=[], states=new Map(Object.entries(rules.states).filter(([k])=>k!=='value').map(([k,v])=>[kind==="matrix"?(v.matrixLabel??v.label):v.label,[k,v]]));
+    const patterns=cols.map(k=>rules.patterns[k]?new RegExp(rules.patterns[k]):null);
+    if(!cols.length||cols.some(k=>!Object.hasOwn(rules.columns,k)))issues.push({code:'COL',row:0,col:0});
+    rows.forEach((row,i)=>{
+      if(row.length!==cols.length)issues.push({code:'COL',row:i+1,col:0});
+      row.forEach((value,j)=>{
+        const v=String(value??'').trim(),state=states.get(v);
+        let code;
+        if(!v)code='DATA';
+        else if(v===rules.states.missing.matrixLabel || v===rules.states.missing.label)code='FINAL';
+        else if(state){
+          if(!state[1].final)code='FINAL';
+          else if(state[0]==='empty-string'&&!['text','identifier'].includes(cols[j]))code='COL';
+        }else if(patterns[j]&&!patterns[j].test(v))code='COL';
+        if(code)issues.push({code,row:i+1,col:j+1});
+      });
+    });
+    return {canFinalize:issues.length===0,issues};
+  }
+  return {prepare,checkRows,model:t=>models.get(t)};
+})();
+const rules={
+  "version": "0.2.0",
+  "tableTypes": ["record", "matrix"],
+  "columns": {
+    "text": {
+      "align": "left",
+      "mono": false
+    },
+    "identifier": {
+      "align": "left",
+      "mono": true
+    },
+    "integer": {
+      "align": "right",
+      "mono": true
+    },
+    "decimal": {
+      "align": "right",
+      "mono": true
+    },
+    "category": {
+      "align": "center",
+      "mono": false
+    },
+    "action": {
+      "align": "center",
+      "mono": false
+    }
+  },
+  "states": {
+    "value": {
+      "label": null,
+      "final": true,
+      "tone": null
+    },
+    "empty-string": {
+      "label": "\"\"",
+      "final": true,
+      "tone": "gray"
+    },
+    "not-applicable": {
+      "label": "—",
+      "final": true,
+      "tone": "gray"
+    },
+    "unused": {
+      "label": "未使用",
+      "final": true,
+      "tone": "gray"
+    },
+    "missing": {
+      "label": "未記入",
+      "matrixLabel": "?",
+      "final": false,
+      "tone": "orange"
+    },
+    "undecided": {
+      "label": "未決定",
+      "final": false,
+      "tone": "orange"
+    },
+    "error": {
+      "label": "エラー",
+      "final": false,
+      "tone": "red"
+    }
+  },
+  "patterns": {
+    "integer": "^[+−-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|0[xX][0-9a-fA-F]+)$",
+    "decimal": "^[+−-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\\.[0-9]+)?$"
+  },
+  "tolerancePx": 1,
+  "policy": {
+    "MATRIX": "error",
+    "GUIDE": "error",
+    "TRANSITION": "error",
+    "TYPE": "error",
+    "COL": "error",
+    "ALIGN": "error",
+    "WIDTH": "error",
+    "WRAP": "error",
+    "LINE": "error",
+    "DATA": "error",
+    "FINAL": "error",
+    "EXCESS": "report",
+    "PENDING": "report",
+    "REVIEW": "manual"
+  }
+};
+const byId=id=>document.getElementById(id);
+const d=JSON.parse(byId("payload").textContent), labels=d.labels;
+const order=["INCOMPLETE","FAIL","REVIEW","PASS","ACCEPTED","INFO"];
+const table=document.querySelector("table"), body=table.tBodies[0], filter=byId("filter");
+const tabs=Array.from(document.querySelectorAll("button"));
+const cols=[
+  [["判定","category"],["構成 ID","identifier"],["不合格","integer"],["要確認","integer"],["許容","integer"],["内容","text"]],
+  [["判定","category"],["診断 ID","identifier"],["ファイル","identifier"],["構成数","integer"],["件数","integer"],["根拠","text"]],
+  [["対象","text"],["確認済","integer"],["全体","integer"],["未確認","integer"]]
+];
+const names={updateNotify:"更新通知",busyReject:"BUSY",writeCheck:"書き込み判定",groupValidate:"グループ検証",resetGroups:"部分初期化",
+  type:"型",access:"アクセス",form:"配列長指定",boundary:"境界値",variant:"列挙・ビット定義",unused:"未使用定義",reserved:"予約領域",nvm:"NVM"};
+const translate=s=>s.split(" × ").map(x=>names[x]||x).join(" × ");
+const compact=s=>s.length>46?s.slice(0,45)+"…":s;
+byId("mode").textContent=d.mode+" / Cppcheck "+(d.engine?.cppcheck||"未実行");
+byId("verdict").textContent=labels[d.status];byId("verdict").dataset.status=d.status;
+for(const key of ["ALL",...order.slice(0,4)]){
+ const label=document.createElement("span"), n=document.createElement("code");
+ n.textContent=String(key==="ALL"?d.cases.length:d.counts[key]||0);
+ label.append(key==="ALL"?"全構成 ":labels[key]+" ",n);byId("counts").append(label);
+}
+const statusOrder=(a,b)=>order.indexOf(a.status)-order.indexOf(b.status);
+const notices={uninitvar:"初期化前の参照候補",variableScope:"変数の有効範囲",unassignedVariable:"未代入の変数",
+ "misra-c2012-16.6":"分岐の少ない switch","misra-c2012-2.7":"未使用の引数","misra-c2012-2.3":"未使用の型名",
+ "misra-c2012-2.4":"未使用の型定義","misra-c2012-2.5":"未使用マクロ","misra-c2012-8.7":"外部参照の確認",
+ normalCheckLevelMaxBranches:"解析分岐数の上限通知"};
+const records=d.cases.map((c,i)=>({status:c.status,values:[labels[c.status],c.id,...["FAIL","REVIEW","ACCEPTED"].map(k=>String(c.counts?.[k]||0)),
+ compact(!c.complete?c.reason:c.spec.regression||c.reason)],detail(){
+ const lines=d.rows[i].map(([idx,l,col,s])=>{const g=d.groups[idx];return [g.status,
+ labels[g.status]+"  "+g.diagnostic+"  "+(g.file||"全体")+"  "+l+" 行 "+col+" 列  "+g.reason+"\n    "+s]});
+ const levels=Object.entries(c.levels||{}).map(([k,v])=>names[k]+" "+(v===2?"複数":v)).join("　");
+ const detail=c.spec.regression ? c.reason+"　"+c.spec.regression:c.reason;
+ return [c.id+"　"+labels[c.status],detail,
+ [levels,JSON.stringify(c.spec),...(c.errors||[]).map(e=>e.text),...(c.warnings||[]),...lines.sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0])).map(x=>x[1])].join("\n")];
+}})).sort(statusOrder);
+const groups=d.groups.map((g,idx)=>({status:g.status,values:[labels[g.status],g.diagnostic,g.file||"全体",String(g.cases.length),String(g.hits),g.reason],detail(){
+ const lines=d.rows.flatMap((set,i)=>set.filter(x=>x[0]===idx).map(([,l,col,s])=>d.cases[i].id+"　"+l+" 行 "+col+" 列　"+s));
+ return [g.diagnostic+"　"+(notices[g.diagnostic]||g.reason),g.reason+"　"+(g.file||"全体"),lines.join("\n")];
+}})).sort(statusOrder);
+const coverage=d.coverage.map(x=>({status:"",values:[translate(x.name),String(x.covered),String(x.total),String(x.total-x.covered)],detail(){
+ return [translate(x.name),"未確認の組み合わせ。件数の 2 は複数件を表します。",x.missing.length?x.missing.map(a=>a.join(" × ")).join("\n"):"全条件を確認しました。"];
+}}));
+let mode=0;
+function show(tr,record){
+ for(const el of body.querySelectorAll('[aria-selected=true]'))el.setAttribute('aria-selected','false');
+ tr.setAttribute("aria-selected","true");
+ const lines=record.detail();Array.from(byId("detail").children).forEach((el,i)=>el.textContent=lines[i]);
+ byId("detail").scrollTop=0;
+}
+function draw(){
+ const all=[records,groups,coverage][mode], rows=all.filter(r=>!filter.value||r.status===filter.value);
+ table.tHead.replaceChildren();body.replaceChildren();byId("list").scrollTop=0;byId("list").scrollLeft=0;
+ const h=table.tHead.insertRow();
+ for(const [label,t] of cols[mode]){const th=document.createElement("th");th.scope="col";th.dataset.columnType=t;th.textContent=label;h.append(th)}
+ table.hidden=!rows.length;byId("empty").hidden=!!rows.length;
+ for(const el of byId("detail").children)el.textContent="";
+ for(const r of rows){
+  const tr=body.insertRow();tr.dataset.status=r.status;tr.tabIndex=0;
+  for(const v of r.values){const td=tr.insertCell();td.textContent=td.dataset.source=v}
+  tr.onclick=()=>show(tr,r);tr.onkeydown=e=>{if(["Enter"," "].includes(e.key)){e.preventDefault();show(tr,r)}
+   if(["ArrowDown","ArrowUp"].includes(e.key)){e.preventDefault();const next=e.key==="ArrowDown"?tr.nextElementSibling:tr.previousElementSibling;if(next){next.focus();next.click();next.scrollIntoView({block:"center"})}}};
+ }
+ if(rows.length){TechnicalTable.prepare(table,rules,all.map(r=>r.values));show(body.rows[0],rows[0])}
+}
+function select(i){
+ mode=i;tabs.forEach((b,j)=>b.setAttribute("aria-pressed",String(i===j)));
+ filter.replaceChildren(new Option("すべて",""));filter.disabled=i===2;
+ if(i!==2)for(const k of order.filter(k=>[records,groups][i].some(r=>r.status===k)))filter.add(new Option(labels[k],k));
+ byId("tip").textContent=["行を選択して詳細を表示。右の3列は指摘数","診断・ファイル・根拠別に集計","解析完了または期待どおりの拒否を集計"][i];
+ draw();
+}
+tabs.forEach((b,i)=>b.onclick=()=>select(i));filter.onchange=draw;select(0);
+</script>
+</html>

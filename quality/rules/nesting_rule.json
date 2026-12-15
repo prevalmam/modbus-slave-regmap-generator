@@ -1,0 +1,11 @@
+{
+  "id": "FLOW-004",
+  "name": "関数内の制御構造のネスト上限",
+  "severity": "error",
+  "engine": "cppcheck",
+  "check": {
+    "nesting": "slave_flow-nestingDepth"
+  },
+  "max_depth": 3,
+  "allow_deviation": false
+}

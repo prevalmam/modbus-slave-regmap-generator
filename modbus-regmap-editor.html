@@ -5,6 +5,33 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Modbus レジスタマップエディター</title>
+<style id="design-tokens">
+:root {
+  --color-white: #FFFFFF;
+  --color-black: #1A202C;
+  --color-gray: #737373;
+  --color-yellow: #F5C400;
+  --color-orange: #C04E00;
+  --color-red: #C62828;
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-16: 16px;
+  --space-32: 32px;
+  --font-body: "Noto Sans JP", sans-serif;
+  --font-mono: "Noto Sans Mono", monospace;
+  --font-size-small: 12px;
+  --font-size-medium: 14px;
+  --font-size-large: 20px;
+  --ui-table-line: 1px;
+  --ui-output-width: 160px;
+  --ui-output-height: 36px;
+  --ui-output-limit: 45vh;
+  --ui-output-status: 20px;
+  --ui-decision-list-limit: 50%;
+  --ui-decision-focus-width: 2px;
+}
+</style>
 <style id="editor-fonts">
 @font-face {
   font-family: "Noto Sans JP";
@@ -126,8 +153,8 @@ main.wrap {
 .intro-title { flex: 1 1 32ch; min-width: 0; }
 .intro h1 { margin: 0; font-size: var(--text-title); line-height: 1.3; }
 #open-ai-guide {
-  margin-top: var(--space-4); padding-inline: 0; font-size: var(--text-small); font-weight: 500;
-  text-decoration: underline; text-underline-offset: 2px;
+  margin-top: var(--space-4); padding-inline: 0; font-size: var(--font-size-small); font-weight: 500;
+  text-decoration: underline; text-underline-offset: var(--space-2);
 }
 .intro-actions { display: grid; gap: var(--space-4); justify-items: end; min-width: 0; }
 .intro-actions .actions { justify-content: flex-end; }
@@ -437,6 +464,15 @@ button.detail-title-link {
   color: var(--white); border-radius: 4px; tab-size: 4;
 }
 #code-selection { max-width: 100%; }
+#code-dialog .dialog-foot { max-block-size: var(--ui-output-limit); overflow: auto; }
+#output-target { flex: 1 1 auto; min-inline-size: 0; overflow-wrap: anywhere; }
+#code-dialog .dialog-foot button { inline-size: var(--ui-output-width); block-size: var(--ui-output-height); }
+#output-message { flex-basis: 100%; overflow-wrap: anywhere; font-size: var(--font-size-small); }
+#output-message { min-block-size: var(--ui-output-status); }
+#output-message[data-error="true"] { color: var(--color-red); }
+#code-options { flex-direction: column; align-items: stretch; }
+#identifier-stats { overflow-wrap: anywhere; }
+#identifier-stats summary { cursor: pointer; }
 #ai-guide { width: min(900px, calc(100% - var(--space-32))); }
 #ai-guide pre { padding: var(--space-8); border: 1px solid var(--line); border-radius: 4px; overflow: auto; }
 #license-dialog { width: min(800px, calc(100% - var(--space-32))); }
@@ -573,18 +609,87 @@ button.detail-title-link {
   #register-panel { --control-height: var(--control-height-compact); }
 }
 </style>
+<style id="tool-style">
+table[data-table-type="record"] {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: max-content;
+  table-layout: auto;
+}
+table[data-table-type="record"] :is(th,td) {
+  padding: var(--space-8);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+table[data-table-type="record"] th {
+  border-bottom: var(--ui-table-line) solid var(--color-black);
+}
+table[data-table-type="record"] [data-column-type="identifier"],
+table[data-table-type="record"] [data-column-type="text"] {text-align:left}
+table[data-table-type="record"] [data-column-type="integer"],
+table[data-table-type="record"] [data-column-type="decimal"] {text-align:right}
+table[data-table-type="record"] [data-column-type="category"],
+table[data-table-type="record"] [data-column-type="action"] {text-align:center}
+table[data-table-type="record"] td:is([data-ui-role="id"],[data-ui-role="number"]) {font-family:var(--font-mono)}
+table[data-table-type="record"] td[data-tone="gray"] {color:var(--color-gray)}
+table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font-weight:bold}
+#decisions-panel { min-inline-size: 0; }
+.decision-list {
+  display: flex; flex-direction: column; flex: 1; min-block-size: 0;
+  width: fit-content; max-width: 100%; margin-inline: auto;
+}
+.decision-list .toolbar { flex: none; padding-inline: var(--space-8); }
+.decision-list small { color: var(--color-gray); font-size: var(--font-size-small); }
+.decision-list .table-wrap {
+  flex: 0 1 auto; max-block-size: var(--ui-decision-list-limit);
+  border-bottom: var(--ui-table-line) solid var(--color-black);
+}
+#decision-rules thead th { border-top: var(--ui-table-line) solid var(--color-black); }
+#decision-rules tbody tr { cursor: pointer; }
+#decision-rules tr[aria-selected="true"] { background: var(--color-yellow); color: var(--color-black); }
+#decision-rules tbody tr:hover td:first-child { text-decoration: underline; }
+#decision-rules tbody tr:focus-visible, .decision-detail:focus-visible {
+  outline-style: solid; outline-color: var(--color-black);
+  outline-width: var(--ui-decision-focus-width); outline-offset: calc(-1 * var(--ui-decision-focus-width));
+}
+.decision-detail, .decision-approval {
+  inline-size: 0; min-inline-size: 100%; padding-inline: var(--space-8); overflow-wrap: anywhere;
+}
+.decision-detail {
+  flex: 1; min-block-size: 0; margin-block-start: var(--space-16);
+  overflow: auto; overscroll-behavior: contain;
+}
+.decision-detail h3 {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-4) var(--space-16);
+  font-size: var(--font-size-medium); margin: 0 0 var(--space-8);
+}
+.decision-detail p { margin: 0 0 var(--space-8); }
+.decision-detail strong, .decision-approval strong { margin-inline-end: var(--space-8); }
+.decision-detail .decision-steps {
+  list-style: disc outside; padding-inline-start: var(--space-32);
+  margin: 0 0 var(--space-16);
+}
+.decision-steps li + li { margin-block-start: var(--space-8); }
+.decision-steps li strong { margin-inline-end: 0; }
+.decision-steps li p { margin: var(--space-2) 0 0; }
+.decision-steps + h4 { font-size: var(--font-size-medium); margin: 0 0 var(--space-8); }
+.decision-approval {
+  flex: none; margin: auto 0 0; padding-block-start: var(--space-8);
+  color: var(--color-gray); font-size: var(--font-size-small);
+}
+</style>
 </head>
 <body>
 <main class="wrap">
   <header class="intro" aria-labelledby="title">
     <div class="intro-title">
       <h1 id="title">Modbus Slave レジスタマップ</h1>
-      <button type="button" class="plain small" id="open-ai-guide" aria-haspopup="dialog" aria-controls="ai-guide">AIとの編集ガイド</button>
+      <button type="button" class="plain small" data-ui-type="guide-link" id="open-ai-guide" aria-haspopup="dialog" aria-controls="ai-guide">AIとの編集ガイド</button>
     </div>
     <div class="intro-actions">
       <div class="actions">
         <button type="button" id="restore-html">保存済みを読み直す</button>
-        <button type="button" id="save-html" aria-keyshortcuts="Control+S" title="Ctrl+S">
+        <button type="button" data-ui-type="save-project" id="save-html" aria-keyshortcuts="Control+S" title="Ctrl+S">
           <span class="save-label">HTMLに上書き保存</span><span class="saving-label">保存中…</span>
         </button>
       </div>
@@ -600,13 +705,14 @@ button.detail-title-link {
   </header>
 
   <div class="editor-tabs" role="tablist" aria-label="編集対象">
-    <button type="button" role="tab" id="register-tab" aria-controls="register-panel" aria-selected="true">レジスタ</button>
-    <button type="button" role="tab" id="enum-tab" aria-controls="enum-panel" aria-selected="false" tabindex="-1">列挙型</button>
-    <button type="button" role="tab" id="bitset-tab" aria-controls="bitset-panel" aria-selected="false" tabindex="-1">ビット定義</button>
-    <button type="button" role="tab" id="length-tab" aria-controls="length-panel" aria-selected="false" tabindex="-1">配列長定義</button>
-    <button type="button" role="tab" id="group-validation-tab" aria-controls="group-validation-panel" aria-selected="false" tabindex="-1">グループ検証</button>
-    <button type="button" role="tab" id="reset-group-tab" aria-controls="reset-group-panel" aria-selected="false" tabindex="-1">部分初期化グループ</button>
-    <button type="button" role="tab" id="readme-tab" aria-controls="readme-panel" aria-selected="false" tabindex="-1">README</button>
+    <button type="button" role="tab" data-ui-type="editor-tab" id="register-tab" aria-controls="register-panel" aria-selected="true">レジスタ</button>
+    <button type="button" role="tab" data-ui-type="editor-tab" id="enum-tab" aria-controls="enum-panel" aria-selected="false" tabindex="-1">列挙型</button>
+    <button type="button" role="tab" data-ui-type="editor-tab" id="bitset-tab" aria-controls="bitset-panel" aria-selected="false" tabindex="-1">ビット定義</button>
+    <button type="button" role="tab" data-ui-type="editor-tab" id="length-tab" aria-controls="length-panel" aria-selected="false" tabindex="-1">配列長定義</button>
+    <button type="button" role="tab" data-ui-type="editor-tab" id="group-validation-tab" aria-controls="group-validation-panel" aria-selected="false" tabindex="-1">グループ検証</button>
+    <button type="button" role="tab" data-ui-type="editor-tab" id="reset-group-tab" aria-controls="reset-group-panel" aria-selected="false" tabindex="-1">部分初期化グループ</button>
+    <button type="button" role="tab" data-ui-type="editor-tab" id="readme-tab" aria-controls="readme-panel" aria-selected="false" tabindex="-1">README</button>
+    <button type="button" role="tab" data-ui-type="editor-tab" id="decisions-tab" data-table-preview aria-controls="decisions-panel" aria-selected="false" tabindex="-1">設計判断・規約対応</button>
   </div>
   <p id="html-save-message" role="status"></p>
 
@@ -644,7 +750,7 @@ button.detail-title-link {
             <td colspan="3"></td>
           </tr>
           <tr>
-            <th scope="col" class="align-right" aria-label="アドレス"><button type="button" id="sort-address" aria-label="アドレスの昇順で並べ替える">アドレス</button></th>
+            <th scope="col" class="align-right" aria-label="アドレス"><button type="button" data-ui-type="address-sort" id="sort-address" aria-label="アドレスの昇順で並べ替える">アドレス</button></th>
             <th scope="col">変数名</th>
             <th scope="col" class="align-center" aria-label="型"><button type="button" id="type-filter-toggle" class="column-filter-toggle" popovertarget="type-filter" aria-label="型で絞り込む">型</button></th>
             <th scope="col" class="align-right">配列長</th>
@@ -816,7 +922,8 @@ button.detail-title-link {
 <li><a href="#readme-section-7">7. 開発・検証</a></li>
 <li><a href="#readme-section-8">8. AIの方々へ</a></li>
 <li><a href="#readme-section-9">9. ライセンス</a></li>
-<li><a href="#readme-section-10">10. 開発クレジット</a></li></ul>
+<li><a href="#readme-section-10">10. 開発クレジット</a></li>
+<li><a href="#readme-section-11">11. 生成コードの品質について</a></li></ul>
 </nav>
 <p>単体HTMLでレジスタを定義・保存し、Modbus slave用のC/Hを生成するツールです。レジスタ表の編集から、通信の解析・検証・現在値の管理・応答生成・更新通知までを、一つの定義からつなぎます。</p>
 <p>AIと協力して定義を編集する場合は、<a href="#readme-ai-collaboration">AIの方々へ</a>を参照してください。HTML内にも「AIとの編集ガイド」を用意しています。</p>
@@ -940,11 +1047,19 @@ button.detail-title-link {
 </tr>
 <tr>
 <td>出力</td>
-<td>C89相当のC/H一式をZIPで保存</td>
+<td>C89相当のC/HとJSON 2点をフォルダーまたはZIPに保存</td>
 </tr>
 <tr>
 <td>組込み先</td>
-<td><code>stdint.h</code>、生成コードが想定する整数型・32ビットfloat表現を扱えるC環境</td>
+<td><code>stdint.h</code> を利用でき、1バイトが8ビットのC環境</td>
+</tr>
+<tr>
+<td>整数型</td>
+<td><code>uint8_t</code> は <code>unsigned char</code> の別名。<code>uint16_t</code> は16ビット、<code>uint32_t</code> は32ビット</td>
+</tr>
+<tr>
+<td>浮動小数点型</td>
+<td><code>float</code> はIEEE 754の単精度形式（binary32、32ビット）</td>
 </tr>
 <tr>
 <td>開発環境</td>
@@ -952,6 +1067,7 @@ button.detail-title-link {
 </tr>
 </tbody>
 </table>
+<p>通信応答の作成とNVMの復元では、<code>memcpy</code> で数値の格納領域にバイト列をコピーします。移植時は、組込み先の <code>stdint.h</code> で <code>uint8_t</code> が <code>unsigned char</code> の別名であることを確認してください。</p>
 <p>生成する通信処理は、CRC付きのModbus RTUフレームを扱います。RS-485のDE／RE制御、UART割込み、RTUの無通信時間によるフレーム区切りなどは、利用側が接続します。</p>
 <h2 id="readme-section-4" tabindex="-1">4. 使い方</h2>
 <h3>4.1 定義の編集と保存</h3>
@@ -962,8 +1078,14 @@ button.detail-title-link {
 <li>「レジスタ」タブで番地、変数名、型、配列長、アクセス属性、値域、Default、NVMオフセットを編集します。</li>
 <li>各行の「詳細」で書込み検証・更新通知・BUSY・グループ検証・部分初期化の所属と説明を設定します。enumやビット定義は専用タブで定義し、レジスタへ割り当てます。</li>
 <li>「HTMLに上書き保存」またはCtrl+Sで、製品用HTMLへ編集内容を保存します。初回は保存先を選択し、以降はそのHTMLを開いて使います。</li>
-<li>入力チェックを確認し、「C/H 一括生成」で生成内容を確認してZIPを保存します。</li>
+<li>入力チェックを確認し、「C/H 一括生成」で内容を確認します。「出力先を選択」でフォルダーを指定し、「フォルダーに出力」を押します。「ZIPで保存」でも同じファイル一式を取得できます。</li>
 </ol>
+<p>「フォルダーに出力」は、対応ブラウザーで選択したフォルダーの直下に保存します。HTMLと同じ場所に置く場合も初回はそのフォルダーを選択します。ブラウザーの保存領域や許可の状態により、再選択や再許可が必要です。初回は既存ファイルと内容が一致すれば再利用し、以後は前回のハッシュと照合して変更分だけを書き込みます。手編集や削除を検出した場合は出力を止めます。差分の確認には別の空フォルダーかZIPを使ってください。前回だけのファイルは残ります。書き込みが途中で止まった場合は、出力先の内容を確認してから再実行してください。</p>
+<p>生成したC/Hに次の2ファイルを添えます。</p>
+<ul>
+<li><code>modbus_design_decisions.json</code> は「設計判断・規約対応」のシナリオと判定条件です。</li>
+<li><code>modbus_manifest.json</code> は生成ファイル名、バイト数、SHA-256、公開API、公開マクロ、利用側のフック、識別子の集計を記録します。自分自身をファイル一覧から除き、末尾の <code>body_sha256</code> にその項目を除いたJSONのハッシュを記録します。JSONはUTF-8、インデントは半角スペース2個、末尾はLFです。</li>
+</ul>
 <p>「HTMLに上書き保存」またはCtrl+Sでは、編集中データを含むHTMLを保存できます。初回に保存先を選ぶと、同じタブでは以後同じファイルへ上書きできます。そのHTMLを開くと保存した状態から再開できます。</p>
 <p>製品用HTMLを製品側リポジトリへ置き、Gitで管理します。通常の編集・保存・C/H生成は、そのHTML内で完結します。「JSONをエクスポート」は、定義を別の仕組みで利用する場合や新版HTMLへ移行する場合に使う補助機能です。</p>
 <p>同じJSONスキーマの生成器へ更新するときは、旧HTMLのJSON出力を新HTMLへインポートします。スキーマが変わる場合は製品定義を個別に移します。製品側の派生JSONは正本HTMLから同期します。</p>
@@ -1445,11 +1567,11 @@ if (get_device_name_copy(name_copy, sizeof(name_copy)) != 0)
 <p>部分初期化の定義例です。グループ定義と、レジスタの所属指定を抜粋しています。</p>
 <pre><code class="language-json">{
   &quot;resetGroupDefs&quot;: [
-    {&quot;id&quot;: &quot;mc_parameters&quot;, &quot;label&quot;: &quot;MC PARAMETERS&quot;},
-    {&quot;id&quot;: &quot;mc_all&quot;, &quot;label&quot;: &quot;MC ALL&quot;}
+    {&quot;id&quot;: &quot;demo_settings&quot;, &quot;label&quot;: &quot;DEMO SETTINGS&quot;},
+    {&quot;id&quot;: &quot;demo_all&quot;, &quot;label&quot;: &quot;DEMO ALL&quot;}
   ],
   &quot;registers&quot;: [
-    {&quot;resetGroups&quot;: [&quot;mc_parameters&quot;, &quot;mc_all&quot;]}
+    {&quot;resetGroups&quot;: [&quot;demo_settings&quot;, &quot;demo_all&quot;]}
   ]
 }
 </code></pre>
@@ -1500,7 +1622,8 @@ modbus_write_result_t modbus_user_group_validate_alarms(
 </code></pre>
 <p><code>groupValidate</code>で指定したグループの検査関数は、専用の<code>modbus_&lt;group&gt;_after_t</code>を受け取ります。構造体の各フィールドは値を持ち、配列・文字列も構造体内へコピーします。手書きの検査関数では、たとえば<code>after-&gt;lower_limit</code>のように値を参照します。各グループの構造体と検査関数の宣言は、生成ヘッダーで確認できます。</p>
 <p><code>writeCheck</code>の検査関数には、スカラー・enumを値渡しで渡します。文字列・数値配列は、現在値と候補値それぞれの独立コピーを渡します。検査引数は呼出し中に有効で、コピーの変更は実RAMや書込み候補へ反映されません。検査の採否は戻り値で返します。</p>
-<p>生成パーサー内のグループ用コピーはunionで1領域を共有し、呼出し直前に全メンバーを設定します。レジスタ表の<code>ram_ptr</code>は、生成コード専用の内部ヘッダーで宣言します。</p>
+<p>グループごとに検証用のローカル変数を用意し、コールバックを呼ぶ直前に全メンバーを設定します。型別の配列と、各レジスタの先頭要素を示す<code>value_index</code>は、生成コード専用の内部ヘッダーで宣言します。</p>
+<p>通信書き込みでは、最大123レジスタ分（246バイト）の静的な作業領域に、検証中の値を要求順に保持します。数値は型に合った変数と作業領域の間で <code>memcpy</code> を使って受け渡します。全項目とグループの検証に合格してから、変更のあった項目をレジスタのRAMに反映します。</p>
 <h3>6.7 公開ヘッダーと内部ヘッダー</h3>
 <p><code>modbus_reg_map_slave.h</code>は配列長とNVMサイズ・関連定数を公開します。<code>modbus_reg_map_slave_internal.h</code>は生成実装用で、レジスタ表、RAMポインタ、内部の型および文字列処理の宣言を持ちます。公開ヘッダーから内部ヘッダーをincludeする経路はありません。</p>
 <p>手書きコードはgetter／setter、NVM、write guard等の公開ヘッダーを利用してください。内部ヘッダーを使うのは、生成されたmap、access、NVM、parserの4 Cファイルです。出力一式には内部ヘッダーも同梱します。レジスタ表は外部リンケージを持ち、生成ファイル間で共有します。</p>
@@ -1513,9 +1636,11 @@ modbus_write_result_t modbus_user_group_validate_alarms(
 <p>生成parserはNULL・最小フレーム長を確認した直後、CRC検査より前にこの関数を呼びます。戻り値が0なら、その要求を無応答で終了します。判定は要求ごとに行い、setterや起動時の登録処理は不要です。関数は宣言だけを生成し、既定実装を用意しないため、手書き実装がなければリンク時に検出できます。</p>
 <p><code>tools/test-editor-parser.cjs</code>で、生成Cから取り出した受付判定・CRC検査までの処理をJavaScriptへ合わせ、短い入力、拒否時の無応答、許可後の後続検査、および受付条件の変更を検査します。</p>
 <h3>6.10 enumヘッダーの責務分離</h3>
-<p><code>modbus_reg_enums_slave.h</code>はenum型と定数だけを公開し、通常のアクセサはこの型を使います。レジスタの生値とenumの変換宣言（<code>*_from_register</code>／<code>*_to_register</code>）と、テーブルインデックスによるenum値の検査宣言は、生成コード専用の<code>modbus_reg_enum_internal_slave.h</code>で宣言します。この内部ヘッダーはenum型ヘッダーと<code>stdint.h</code>を直接読み込みます。</p>
+<p>レジスタに割り当てた列挙型だけをC/Hに出力します。未割り当ての定義はHTMLと保存用JSONに残ります。最後の割り当てを外すときは、手書きコードでその型や定数を使っていないか確認してください。</p>
+<p><code>modbus_reg_enums_slave.h</code>はenum型と定数だけを公開し、通常のアクセサはこの型を使います。レジスタの生値とenumの変換宣言（<code>*from_reg_*</code>／<code>*to_reg_*</code>）と、テーブルインデックスによるenum値の検査宣言は、生成コード専用の<code>modbus_reg_enum_internal_slave.h</code>で宣言します。この内部ヘッダーはenum型ヘッダーと<code>stdint.h</code>を直接読み込みます。</p>
 <p>生成access、parser、NVM、enumsの各実装は、内部ヘッダーを直接includeします。公開アクセサヘッダーからはenum型とtyped APIを利用でき、変換宣言は内部ヘッダー側で管理します。変換表と変換処理は生成内部で扱い、手書き側はenum型を使う公開getter／setterで値を受け渡します。</p>
 <h3>6.11 生成されるファイル</h3>
+<p>配列長はレジスタが名前で参照する定義だけを、ビット定義はレジスタに割り当てたものだけをC/Hに出力します。未使用の定義もHTMLと保存用JSONに残ります。最後の参照を外すときは、手書きコードで使っている定数や型も確認してください。</p>
 <table>
 <thead>
 <tr>
@@ -1558,15 +1683,15 @@ modbus_write_result_t modbus_user_group_validate_alarms(
 </tr>
 <tr>
 <td><code>modbus_reg_enums_slave.c/.h</code></td>
-<td>enum定義がある場合の型・定数と変換実装</td>
+<td>レジスタに割り当てた列挙型・定数と変換実装</td>
 </tr>
 <tr>
 <td><code>modbus_reg_enum_internal_slave.h</code></td>
-<td>enum定義がある場合の生成実装用変換宣言</td>
+<td>レジスタに割り当てた列挙型の生成実装用変換宣言</td>
 </tr>
 <tr>
 <td><code>modbus_reg_bits_slave.h</code></td>
-<td>ビット定義がある場合のOFF／ON型・専用構造体・mask定数</td>
+<td>ビット定義を割り当てた場合のOFF／ON型・専用構造体・mask定数</td>
 </tr>
 </tbody>
 </table>
@@ -1678,7 +1803,39 @@ node tools/check-html.cjs product.html --compare before.html --out-dir generated
 <p>配布HTMLにも同じ全文を埋め込んでいます。「ライセンス」ボタンから、オフラインで確認できます。HTMLの上書き保存でも保持され、<code>npm run build</code>ではルートの<code>LICENSE</code>から埋め込みます。</p>
 <h2 id="readme-section-10" tabindex="-1">10. 開発クレジット</h2>
 <p>OpenAI Codexが、JSON／HTMLエディターとC/H生成機能の実装、公開APIの設計、検証、ドキュメント作成を支援しています。</p>
+<h2 id="readme-section-11" tabindex="-1">11. 生成コードの品質について</h2>
+<p>本生成器では、生成コードの可読性・保守性・信頼性の向上を目的として、自主的に以下の取り組みを行っています。</p>
+<ul>
+<li>MISRA C:2012を参考とした静的解析および指摘事項の是正</li>
+<li>動的メモリ確保、制御構造の複雑化などに対する独自規約の策定と機械的な検査</li>
+<li>生成コードの振る舞いを維持するための回帰テスト</li>
+</ul>
+<p>設計上の理由から指摘事項を許容する場合は、その理由と適用条件を「設計判断・規約対応」に記載しています。</p>
+<p>生成器の開発者向けに、サンプルと合成データを使う検査キットを <code>quality/</code> に同梱しています。実行方法は <code>quality/README.txt</code> を参照してください。通常のレジスタ編集やC/H出力では、入力チェックだけが動作し、検査キットは手動で実行できます。</p>
+<p>なお、本生成器はMISRA C:2012への完全準拠を保証するものではありません。最終的な適合性の判断および必要な逸脱の承認は、利用プロジェクトで行ってください。</p>
 </article>
+  </section>
+  <section class="editor-panel" id="decisions-panel" role="tabpanel" aria-labelledby="decisions-tab" hidden>
+    <div class="decision-list">
+      <div class="toolbar">
+        <h2 id="decision-list-title">規則別の設計判断 <span class="mono" id="decision-count"></span></h2>
+        <small><code id="decision-standard"></code>（MISRA Consortium）</small>
+      </div>
+      <div class="table-wrap" role="region" aria-labelledby="decision-list-title">
+        <table id="decision-rules" data-table-type="record" aria-label="規則別の設計判断">
+          <thead><tr>
+            <th scope="col" data-column-type="identifier">規則番号</th>
+            <th scope="col" data-column-type="text">検討区分</th>
+            <th scope="col" data-column-type="text">対象</th>
+            <th scope="col" data-column-type="text">設計判断</th>
+            <th scope="col" data-column-type="text">理由</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="decision-detail" id="decision-detail" role="region" aria-label="選択した規則のシナリオ" aria-live="polite" tabindex="0" hidden></div>
+      <p class="decision-approval"></p>
+    </div>
   </section>
   <footer class="editor-footer">
     <button type="button" class="plain" id="open-license" aria-haspopup="dialog" aria-controls="license-dialog">ライセンス</button>
@@ -1790,14 +1947,27 @@ node tools/check-html.cjs product.html --compare before.html --out-dir generated
 </dialog>
 
 <dialog id="code-dialog" aria-labelledby="code-dialog-title">
-  <div class="dialog-title"><h2 id="code-dialog-title">C/H 一括生成</h2><button type="button" data-close>閉じる</button></div>
+  <div class="dialog-title"><h2 id="code-dialog-title">C/H 一括生成</h2><button type="button" id="close-code" data-close>閉じる</button></div>
   <div class="dialog-body">
-    <p>生成内容はファイルごとに確認でき、C/H一式をZIPで保存できます。</p>
-    <label>生成ファイル <select id="code-selection" class="mono"></select></label>
+    <div id="code-options" class="actions">
+      <details id="identifier-stats">
+        <summary>全ファイルの識別子　最長 <strong class="mono" id="identifier-max"></strong> 文字　区別に必要な先頭文字数 <strong class="mono" id="identifier-prefix"></strong> 文字</summary>
+        <p>最長の識別子<br><code id="identifier-longest"></code></p>
+        <p>先頭が最も長く一致する組み合わせ<br><code id="identifier-first"></code><br><code id="identifier-second"></code></p>
+        <p>生成したC/H内の異なる名前を、スコープをまたいで比較します。大文字と小文字は区別します。コンパイラとリンカの有効文字数を確認してください。</p>
+      </details>
+      <label>生成ファイル（C/H・JSON） <select id="code-selection" class="mono"></select></label>
+    </div>
     <pre id="code" tabindex="0"></pre>
   </div>
   <div class="dialog-foot actions">
-    <button type="button" class="primary" id="save-zip">C/H一式をZIPで保存</button>
+    <div id="output-target" class="actions">
+      <button type="button" id="choose-output" data-ui-type="output-action">出力先を選択</button>
+      <span>出力先　<strong id="output-folder"></strong></span>
+    </div>
+    <button type="button" id="save-zip" data-ui-type="output-action">ZIPで保存</button>
+    <button type="button" id="save-folder" data-ui-type="output-action" class="primary" disabled>フォルダーに出力</button>
+    <div id="output-message" role="status" aria-live="polite"></div>
   </div>
 </dialog>
 
@@ -2081,6 +2251,422 @@ node tools/check-html.cjs product.html --out-dir generated</code></pre>
 </dialog>
 
 <!-- AI collaboration entry: #ai-guide. Canonical definition: #html-project-data. -->
+<script type="application/json" id="ui-components">{"output-action":{"description":"一括生成の出力先選択・ZIP保存・フォルダー出力"},"editor-tab":{"description":"編集画面と参照資料の切り替え"},"guide-link":{"description":"AIとの編集ガイドを開く"},"save-project":{"description":"HTMLに上書き保存して処理中の状態を示す"},"address-sort":{"description":"レジスタをアドレス順に並べ替える"}}</script>
+<script type="application/json" id="decision-table-rules">{"version":"0.1.0","columns":{"text":{"align":"left","mono":false},"identifier":{"align":"left","mono":true},"integer":{"align":"right","mono":true},"decimal":{"align":"right","mono":true},"category":{"align":"center","mono":false},"action":{"align":"center","mono":false}},"states":{"value":{"label":null,"final":true,"tone":null},"empty-string":{"label":"\"\"","final":true,"tone":"gray"},"not-applicable":{"label":"—","final":true,"tone":"gray"},"unused":{"label":"未使用","final":true,"tone":"gray"},"missing":{"label":"未記入","final":false,"tone":"red"},"undecided":{"label":"未決定","final":false,"tone":"red"},"error":{"label":"エラー","final":false,"tone":"red"}},"patterns":{"integer":"^[+−-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|0[xX][0-9a-fA-F]+)$","decimal":"^[+−-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\\.[0-9]+)?$"},"tolerancePx":1,"policy":{"COL":"error","ALIGN":"error","WIDTH":"error","WRAP":"error","LINE":"error","DATA":"error","FINAL":"error","EXCESS":"report","PENDING":"report","REVIEW":"manual"}}</script>
+<script id="modbus-design-decisions" type="application/json">
+{
+  "schema_version": 1,
+  "standard": "MISRA C:2012",
+  "decisions": {
+    "accepted": "許容対象",
+    "action_required": "要対応",
+    "review_required": "要確認",
+    "false_positive": "誤検知"
+  },
+  "otherwise": "review_required",
+  "approval": "適合性の判断と必要な逸脱の承認は、利用プロジェクトで行います。",
+  "categories": {
+    "design_acceptance": "設計上の許容",
+    "tool_false_positive": "解析ツールの誤検知"
+  },
+  "rules": [
+    {
+      "rule": "2.5",
+      "category": "design_acceptance",
+      "target": "公開マクロ",
+      "design": "サイズとBUSY判定の定数を公開する",
+      "reason": "利用側で領域の確保とBUSY応答に使うため",
+      "scenarios": [
+        {
+          "id": "public_size_macro_generated_only",
+          "title": "生成したC/Hだけを検査する場合",
+          "given": {
+            "text": "利用者が必要な領域を確保できるよう、生成器が文字列の最大長、終端を含むバッファサイズ、NVMの1項目あたりの最大バイト数のいずれかをマクロで公開している。",
+            "facts": {
+              "macro_type": "public_size"
+            }
+          },
+          "when": {
+            "text": "生成したC/Hだけを静的解析すると、このマクロが未使用と報告される。",
+            "facts": {
+              "analysis_scope": "generated_only",
+              "diagnostic": "unused_macro"
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "利用側からの参照を想定しているため、生成コード内で未使用でも定義を残す。"
+          }
+        },
+        {
+          "id": "public_size_macro",
+          "title": "利用側のコードを含めて検査する場合",
+          "given": {
+            "text": "生成器が文字列の最大長、終端を含むバッファサイズ、NVMの1項目あたりの最大バイト数のいずれかをマクロで公開している。",
+            "facts": {
+              "macro_type": "public_size"
+            }
+          },
+          "when": {
+            "text": "利用側のコードを含めて静的解析を行うと、このマクロが未使用と報告される。",
+            "facts": {
+              "analysis_scope": "integrated",
+              "diagnostic": "unused_macro"
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "製品間で公開仕様の一貫性を維持するため、未使用でも定義を残す。"
+          }
+        },
+        {
+          "id": "public_busy_true",
+          "title": "BUSY判定の戻り値を利用側に公開する場合",
+          "given": {
+            "text": "BUSY拒否を有効にした項目があり、生成器が書き込みガードのヘッダーに判定関数と戻り値 MB_TRUE を公開している。",
+            "facts": {
+              "macro_type": "busy_callback_constant",
+              "macro_name": "MB_TRUE",
+              "busy_callback_declared": true
+            }
+          },
+          "when": {
+            "text": "手書きの判定関数を含めずに生成したC/Hだけを検査すると、MB_TRUE が未使用と報告される。",
+            "facts": {
+              "analysis_scope": "generated_only",
+              "diagnostic": "unused_macro"
+            }
+          },
+          "then": {
+            "decision": "accepted"
+          }
+        },
+        {
+          "id": "internal_macro",
+          "title": "内部処理用のマクロが未使用だった場合",
+          "given": {
+            "text": "生成コードの内部だけで使うために定義したマクロがある。",
+            "facts": {
+              "macro_type": "internal"
+            }
+          },
+          "when": {
+            "text": "利用側のコードを含めて静的解析を行うと、このマクロが未使用と報告される。",
+            "facts": {
+              "analysis_scope": "integrated",
+              "diagnostic": "unused_macro"
+            }
+          },
+          "then": {
+            "decision": "action_required"
+          }
+        }
+      ],
+      "note": "利用側はバッファの確保にサイズマクロを使い、書き込みを受け付けられないときはBUSY判定関数から MB_TRUE を返します。BUSY判定関数の宣言がない場合、この戻り値に対する許容は適用しません。"
+    },
+    {
+      "rule": "5.2",
+      "category": "design_acceptance",
+      "target": "内部識別子",
+      "design": "入力した変数名を短縮せずに使う",
+      "reason": "レジスタ定義と生成コードを照合しやすくするため",
+      "scenarios": [
+        {
+          "id": "internal_identifier_distinct",
+          "title": "内部識別子を区別できる場合",
+          "given": {
+            "text": "生成コードの同じスコープと名前空間に、先頭部分が共通する内部識別子が2つある。",
+            "facts": {
+              "name_kind": "internal_identifier",
+              "shared_prefix": true
+            }
+          },
+          "when": {
+            "text": "使用するコンパイラの有効文字数と大文字・小文字の扱いを確認すると、2つの識別子が別々の名前として扱われる。",
+            "facts": {
+              "distinguishable": true
+            }
+          },
+          "then": {
+            "decision": "accepted"
+          }
+        },
+        {
+          "id": "internal_identifier_collision",
+          "title": "内部識別子を区別できない場合",
+          "given": {
+            "text": "生成コードの同じスコープと名前空間に、先頭部分が共通する内部識別子が2つある。",
+            "facts": {
+              "name_kind": "internal_identifier",
+              "shared_prefix": true
+            }
+          },
+          "when": {
+            "text": "使用するコンパイラの有効文字数と大文字・小文字の扱いを確認すると、2つの識別子が同じ名前として扱われる。",
+            "facts": {
+              "distinguishable": false
+            }
+          },
+          "then": {
+            "decision": "action_required"
+          }
+        }
+      ],
+      "note": "「C/H 一括生成」の「全ファイルの識別子」では、生成したC/H全体をスコープに関係なく、大文字と小文字を区別して集計します。先頭文字数は目安です。指摘された識別子の組み合わせを、実際のコンパイラの設定で確認してください。"
+    },
+    {
+      "rule": "5.4",
+      "category": "design_acceptance",
+      "target": "マクロ名",
+      "design": "変数名を残して接頭辞や接尾辞を付ける",
+      "reason": "マクロ名から元のレジスタをたどれるようにするため",
+      "scenarios": [
+        {
+          "id": "macro_prefix_generated_only",
+          "title": "生成したC/Hだけを検査する場合",
+          "given": {
+            "text": "同時に有効な生成マクロが2つあり、接頭辞を含む名前の先頭部分が共通している。",
+            "facts": {
+              "name_kind": "macro_name",
+              "shared_prefix": true
+            }
+          },
+          "when": {
+            "text": "マクロ名の先頭部分が共通していると指摘され、生成器が「C/H 一括生成」とマニフェストに示した先頭文字数で、対象の名前を区別できる。",
+            "facts": {
+              "analysis_scope": "generated_only",
+              "required_prefix_verified": true
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "必要な識別能力を利用環境の適用条件として明示しているため、生成器単体ではこのマクロ名の生成を許容する。"
+          }
+        },
+        {
+          "id": "macro_name_environment_unconfirmed",
+          "title": "利用側で識別条件をまだ確認していない場合",
+          "given": {
+            "text": "同時に有効な生成マクロが2つあり、接頭辞を含む名前の先頭部分が共通している。",
+            "facts": {
+              "name_kind": "macro_name",
+              "shared_prefix": true
+            }
+          },
+          "when": {
+            "text": "利用するプリプロセッサの設定で、対象のマクロ名を区別できるか確認できていない。",
+            "facts": {
+              "analysis_scope": "integrated",
+              "distinguishable": "unknown"
+            }
+          },
+          "then": {
+            "decision": "review_required",
+            "reason": "利用プロジェクトで有効文字数と大文字・小文字の扱いを確認する。"
+          }
+        },
+        {
+          "id": "macro_name_distinct",
+          "title": "マクロ名を区別できる場合",
+          "given": {
+            "text": "同時に有効な生成マクロが2つあり、接頭辞を含む名前の先頭部分が共通している。",
+            "facts": {
+              "name_kind": "macro_name",
+              "shared_prefix": true
+            }
+          },
+          "when": {
+            "text": "使用するプリプロセッサの有効文字数と大文字・小文字の扱いを確認すると、2つのマクロ名が別々の名前として扱われる。",
+            "facts": {
+              "analysis_scope": "integrated",
+              "distinguishable": true
+            }
+          },
+          "then": {
+            "decision": "accepted"
+          }
+        },
+        {
+          "id": "macro_name_collision",
+          "title": "マクロ名を区別できない場合",
+          "given": {
+            "text": "同時に有効な生成マクロが2つあり、接頭辞を含む名前の先頭部分が共通している。",
+            "facts": {
+              "name_kind": "macro_name",
+              "shared_prefix": true
+            }
+          },
+          "when": {
+            "text": "使用するプリプロセッサの有効文字数と大文字・小文字の扱いを確認すると、2つのマクロ名が同じ名前として扱われる。",
+            "facts": {
+              "analysis_scope": "integrated",
+              "distinguishable": false
+            }
+          },
+          "then": {
+            "decision": "action_required"
+          }
+        }
+      ],
+      "note": "「C/H 一括生成」の「全ファイルの識別子」に、生成したC/H全体で区別に必要な先頭文字数を表示します。大文字と小文字を区別し、スコープをまたいで集計した値です。利用側では、実際のプリプロセッサの設定で対象のマクロ名を区別できることを確認してください。"
+    },
+    {
+      "rule": "7.3",
+      "category": "tool_false_positive",
+      "target": "識別子の誤認",
+      "design": "指摘位置の字句を確認する",
+      "reason": "識別子と整数定数の接尾辞を区別するため",
+      "scenarios": [
+        {
+          "id": "identifier_reported_as_integer",
+          "title": "識別子が整数定数として報告された場合",
+          "given": {
+            "text": "Cppcheck 2.23.0 の MISRA アドオンが Rule 7.3 を報告している。",
+            "facts": {
+              "tool": "cppcheck",
+              "tool_version": "2.23.0",
+              "diagnostic": "misra-c2012-7.3"
+            }
+          },
+          "when": {
+            "text": "指摘位置の字句をソースと照合し、変数名や構造体のメンバー名などの識別子であることを確認する。",
+            "facts": {
+              "token_kind": "identifier",
+              "source_location_verified": true
+            }
+          },
+          "then": {
+            "decision": "false_positive"
+          }
+        },
+        {
+          "id": "integer_with_lowercase_l",
+          "title": "整数定数の接尾辞に小文字のエルがある場合",
+          "given": {
+            "text": "Rule 7.3 の指摘位置に整数定数がある。",
+            "facts": {
+              "token_kind": "integer_constant",
+              "source_location_verified": true
+            }
+          },
+          "when": {
+            "text": "接尾辞に小文字の l が含まれていることを確認する。",
+            "facts": {
+              "suffix_contains_lowercase_l": true
+            }
+          },
+          "then": {
+            "decision": "action_required"
+          }
+        }
+      ],
+      "note": "例えば bits.cal の cal は識別子です。1l の末尾の l は整数定数の接尾辞です。同じ行に両方がある場合も、指摘された列ごとに確認します。"
+    },
+    {
+      "rule": "8.7",
+      "category": "design_acceptance",
+      "target": "公開API",
+      "design": "利用側から呼び出す関数を公開する",
+      "reason": "生成コード単体では利用側の参照を把握できないため",
+      "scenarios": [
+        {
+          "id": "public_api_generated_only",
+          "title": "生成コードだけを解析した場合",
+          "given": {
+            "text": "生成器がレジスタの読み書き、NVM操作、通信処理のいずれかの入口を公開ヘッダーに宣言している。",
+            "facts": {
+              "function_role": "public_api"
+            }
+          },
+          "when": {
+            "text": "生成したC/Hだけを静的解析すると、対象の関数にRule 8.7の指摘が出る。",
+            "facts": {
+              "analysis_scope": "generated_only",
+              "diagnostic": "external_linkage"
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "生成器は利用側での使用有無を判断できないため、公開仕様の一貫性を維持する目的で、レジスタ定義に応じたAPI一式を生成することを許容する。"
+          }
+        },
+        {
+          "id": "public_api_unreferenced",
+          "title": "利用側を含めても外部参照が見つからない場合",
+          "given": {
+            "text": "生成器がレジスタの読み書き、NVM操作、通信処理のいずれかの入口を公開ヘッダーに宣言している。",
+            "facts": {
+              "function_role": "public_api"
+            }
+          },
+          "when": {
+            "text": "利用側を含めて調べても、定義元以外の翻訳単位からの参照が見つからず、公開を続ける必要性も確認できていない。",
+            "facts": {
+              "analysis_scope": "integrated",
+              "external_reference": false,
+              "public_need": "unconfirmed"
+            }
+          },
+          "then": {
+            "decision": "review_required"
+          }
+        }
+      ],
+      "note": "生成器単体での許容は、生成した公開ヘッダーに宣言されたAPIに限ります。内部専用の補助関数は対象外です。利用側を含めても外部参照が見つからない場合は、公開を続ける必要があるかを利用プロジェクトで判断します。"
+    },
+    {
+      "rule": "21.16",
+      "category": "design_acceptance",
+      "target": "通信書き込み",
+      "design": "格納内容をmemcmpで比較する",
+      "reason": "数値が等しくても格納表現の違いを反映するため",
+      "scenarios": [
+        {
+          "id": "register_bytes_defined",
+          "title": "レジスタの全バイトを比較できる場合",
+          "given": {
+            "text": "通信書き込みの検証が完了し、現在値と書き込み予定値を比較する。",
+            "facts": {
+              "operation": "commit_write_values",
+              "comparison": "memcmp"
+            }
+          },
+          "when": {
+            "text": "比較範囲が両方のレジスタ値の全長と一致し、全バイトが初期化され、格納内容として意味を持つことを確認できる。",
+            "facts": {
+              "complete_defined_representation": true
+            }
+          },
+          "then": {
+            "decision": "accepted"
+          }
+        },
+        {
+          "id": "register_bytes_invalid",
+          "title": "比較範囲に過不足や無効なバイトがある場合",
+          "given": {
+            "text": "通信書き込みの検証が完了し、現在値と書き込み予定値を比較する。",
+            "facts": {
+              "operation": "commit_write_values",
+              "comparison": "memcmp"
+            }
+          },
+          "when": {
+            "text": "比較長が実際の格納サイズと異なるか、比較範囲に未初期化のバイトや意味のない詰め物が含まれている。",
+            "facts": {
+              "complete_defined_representation": false
+            }
+          },
+          "then": {
+            "decision": "action_required"
+          }
+        }
+      ],
+      "note": "整数・浮動小数点数は配列の全要素を、固定長文字列は終端後のゼロ埋めも含めて比較します。例えば、正のゼロと負のゼロで格納表現が異なれば、RAMを更新します。変更した項目がNVM保存対象なら保存を要求します。"
+    }
+  ]
+}
+</script>
 <script id="html-project-data" type="application/json">{"version":4,"sourceName":"サンプル","project":{"config":{"nvmSize":"256"},"lengthDefs":[{"name":"NAME_LEN","length":"12"}],"enums":[{"id":"modbus_operation_request","label":"操作要求","members":[{"id":"none","value":0,"label":"なし"},{"id":"start","value":1,"label":"開始"},{"id":"stop","value":2,"label":"停止"}]}],"registers":[{"address":"0","name":"Measurement","type":"FLOAT32","length":"1","access":"RO","min":"-100.25","max":"100.5","default":"1.125","nvmOffset":"-","updateNotify":false,"busyReject":false,"writeCheck":false,"groupValidate":"-","unit":"-","summary":"測定値の表示例","description":"-","spec":"-","notes":"-","enumDomain":null},{"address":"32","name":"DeviceName","type":"STRING","length":"NAME_LEN","access":"RO","min":"-","max":"-","default":"\"MODBUS DEMO\"","nvmOffset":"-","updateNotify":false,"busyReject":false,"writeCheck":false,"groupValidate":"-","unit":"-","summary":"-","description":"-","spec":"-","notes":"-","enumDomain":null},{"address":"64","name":"OperationRequest","type":"UINT16","length":"1","access":"RW","min":"0","max":"2","default":"0","nvmOffset":"-","updateNotify":true,"busyReject":false,"writeCheck":true,"groupValidate":"-","unit":"-","summary":"操作要求の書き込み判定例","description":"-","spec":"-","notes":"-","enumDomain":{"kind":"enum","enumId":"modbus_operation_request","defaultMemberId":"none"}},{"address":"106","name":"LowerLimit","type":"UINT16","length":"1","access":"RW","min":"0","max":"100","default":"20","nvmOffset":"0x000C","updateNotify":true,"busyReject":false,"writeCheck":false,"groupValidate":"limit_pair","unit":"-","summary":"下限値の設定例","description":"-","spec":"-","notes":"-","enumDomain":null,"resetGroups":["settings"]},{"address":"107","name":"UpperLimit","type":"UINT16","length":"1","access":"RW","min":"0","max":"100","default":"80","nvmOffset":"0x000E","updateNotify":true,"busyReject":false,"writeCheck":false,"groupValidate":"limit_pair","unit":"-","summary":"上限値の設定例","description":"-","spec":"-","notes":"-","enumDomain":null,"resetGroups":["settings"]},{"address":"108","name":"reserved_108","type":"reserved","length":"2","access":"-","min":"-","max":"-","default":"-","nvmOffset":"-","updateNotify":false,"busyReject":false,"writeCheck":false,"groupValidate":"-","unit":"-","summary":"-","description":"-","spec":"-","notes":"-","enumDomain":null},{"address":"110","name":"SystemFlags","type":"UINT16","length":"1","access":"RW","min":"0","max":"65535","default":"0x0001","nvmOffset":"-","updateNotify":false,"busyReject":false,"writeCheck":false,"groupValidate":"-","unit":"-","summary":"ビット定義の例","description":"-","spec":"-","notes":"-","enumDomain":null,"bitsetDomain":{"kind":"bitset","bitsetId":"system_status_bits","default":1},"resetGroups":[]},{"address":"112","name":"SystemFlags32","type":"UINT32","length":"1","access":"RW","min":"0","max":"4294967295","default":"0x80010001","nvmOffset":"-","updateNotify":false,"busyReject":false,"writeCheck":false,"groupValidate":"-","unit":"-","summary":"32ビットのビット定義の例","description":"-","spec":"-","notes":"-","enumDomain":null,"bitsetDomain":{"kind":"bitset","bitsetId":"system_status_extended_bits","default":2147549185},"resetGroups":[]},{"address":"120","name":"DateTimeYear","type":"UINT16","length":"1","access":"RW","min":"2000","max":"2099","default":"2000","nvmOffset":"-","updateNotify":true,"busyReject":true,"writeCheck":false,"groupValidate":"date_time","unit":"-","summary":"年","description":"-","spec":"-","notes":"-","enumDomain":null,"bitsetDomain":null,"resetGroups":[]},{"address":"121","name":"DateTimeMonth","type":"UINT16","length":"1","access":"RW","min":"1","max":"12","default":"1","nvmOffset":"-","updateNotify":true,"busyReject":true,"writeCheck":false,"groupValidate":"date_time","unit":"-","summary":"月","description":"-","spec":"-","notes":"-","enumDomain":null,"bitsetDomain":null,"resetGroups":[]},{"address":"122","name":"DateTimeDay","type":"UINT16","length":"1","access":"RW","min":"1","max":"31","default":"1","nvmOffset":"-","updateNotify":true,"busyReject":true,"writeCheck":false,"groupValidate":"date_time","unit":"-","summary":"日","description":"-","spec":"-","notes":"-","enumDomain":null,"bitsetDomain":null,"resetGroups":[]},{"address":"123","name":"DateTimeHour","type":"UINT16","length":"1","access":"RW","min":"0","max":"23","default":"0","nvmOffset":"-","updateNotify":true,"busyReject":true,"writeCheck":false,"groupValidate":"date_time","unit":"-","summary":"時","description":"-","spec":"-","notes":"-","enumDomain":null,"bitsetDomain":null,"resetGroups":[]},{"address":"124","name":"DateTimeMinute","type":"UINT16","length":"1","access":"RW","min":"0","max":"59","default":"0","nvmOffset":"-","updateNotify":true,"busyReject":true,"writeCheck":false,"groupValidate":"date_time","unit":"-","summary":"分","description":"-","spec":"-","notes":"-","enumDomain":null,"bitsetDomain":null,"resetGroups":[]},{"address":"125","name":"DateTimeSecond","type":"UINT16","length":"1","access":"RW","min":"0","max":"59","default":"0","nvmOffset":"-","updateNotify":true,"busyReject":true,"writeCheck":false,"groupValidate":"date_time","unit":"-","summary":"秒","description":"-","spec":"-","notes":"-","enumDomain":null,"bitsetDomain":null,"resetGroups":[]},{"address":"126","name":"ChannelOffsets","type":"FLOAT32","length":"4","access":"RW","min":"-10","max":"10","default":"0","nvmOffset":"-","updateNotify":false,"busyReject":false,"writeCheck":false,"groupValidate":"-","unit":"-","summary":"4要素の数値配列の例","description":"-","spec":"-","notes":"-","enumDomain":null,"bitsetDomain":null,"resetGroups":[]},{"address":"134","name":"ClearRequest","type":"UINT16","length":"1","access":"WO","min":"0","max":"1","default":"0","nvmOffset":"-","updateNotify":true,"busyReject":false,"writeCheck":false,"groupValidate":"-","unit":"-","summary":"書き込み専用のクリア要求の例","description":"-","spec":"-","notes":"-","enumDomain":null,"bitsetDomain":null,"resetGroups":[]},{"address":"-","name":"InternalCounter","type":"UINT32","length":"1","access":"-","min":"0","max":"4294967295","default":"0","nvmOffset":"-","updateNotify":false,"busyReject":false,"writeCheck":false,"groupValidate":"-","unit":"-","summary":"内部専用のカウンタ例","description":"-","spec":"-","notes":"-","enumDomain":null,"bitsetDomain":null,"resetGroups":[]}],"bitsetDefs":[{"id":"system_status_bits","label":"動作フラグ","width":16,"bits":[{"bit":0,"id":"running","label":"運転中"},{"bit":1,"id":"alarm","label":"警報"},{"bit":2,"id":"warning","label":"注意"},{"bit":3,"id":"ready","label":"運転準備完了"},{"bit":4,"id":"remote_control","label":"遠隔操作"},{"bit":5,"id":"manual_mode","label":"手動モード"},{"bit":6,"id":"interlock","label":"インターロック作動"},{"bit":7,"id":"maintenance","label":"メンテナンス中"},{"bit":8,"id":"communication_error","label":"通信異常"},{"bit":9,"id":"sensor_error","label":"センサー異常"},{"bit":10,"id":"over_range","label":"測定値上限超過"},{"bit":11,"id":"under_range","label":"測定値下限超過"},{"bit":12,"id":"output_hold","label":"出力保持中"},{"bit":13,"id":"calibrating","label":"校正中"},{"bit":14,"id":"write_pending","label":"設定保存待ち"},{"bit":15,"id":"self_test_complete","label":"自己診断完了"}]},{"id":"system_status_extended_bits","label":"拡張動作フラグ","width":32,"bits":[{"bit":0,"id":"running","label":"運転中"},{"bit":1,"id":"alarm","label":"警報"},{"bit":2,"id":"warning","label":"注意"},{"bit":3,"id":"ready","label":"運転準備完了"},{"bit":4,"id":"remote_control","label":"遠隔操作"},{"bit":5,"id":"manual_mode","label":"手動モード"},{"bit":6,"id":"interlock","label":"インターロック作動"},{"bit":7,"id":"maintenance","label":"メンテナンス中"},{"bit":8,"id":"communication_error","label":"通信異常"},{"bit":9,"id":"sensor_error","label":"センサー異常"},{"bit":10,"id":"over_range","label":"測定値上限超過"},{"bit":11,"id":"under_range","label":"測定値下限超過"},{"bit":12,"id":"output_hold","label":"出力保持中"},{"bit":13,"id":"calibrating","label":"校正中"},{"bit":14,"id":"write_pending","label":"設定保存待ち"},{"bit":15,"id":"self_test_complete","label":"自己診断完了"},{"bit":16,"id":"logging","label":"ログ記録中"},{"bit":17,"id":"configuration_changed","label":"設定変更あり"},{"bit":18,"id":"backup_power","label":"予備電源使用中"},{"bit":19,"id":"clock_synchronized","label":"時刻同期済み"},{"bit":20,"id":"external_interlock","label":"外部機器からのインターロック作動"},{"bit":21,"id":"remote_update","label":"遠隔更新中"},{"bit":22,"id":"diagnostics","label":"診断実行中"},{"bit":23,"id":"recovery_mode","label":"復旧モード"},{"bit":24,"id":"internal_temperature_high","label":"内部温度が動作保証範囲の上限を超過"},{"bit":25,"id":"memory_error","label":"設定メモリー異常"},{"bit":26,"id":"output_protection","label":"出力保護作動中"},{"bit":27,"id":"input_disconnected","label":"入力断線"},{"bit":28,"id":"communication_recovered","label":"通信復旧済み"},{"bit":29,"id":"configuration_restored","label":"設定復元完了"},{"bit":30,"id":"reset_requested","label":"初期化要求あり"},{"bit":31,"id":"status_valid","label":"状態データ有効"}]}],"groupValidationDefs":[{"id":"limit_pair","label":"上下限の整合"},{"id":"date_time","label":"日時設定"}],"resetGroupDefs":[{"id":"settings","label":"設定の初期化"}]},"enumForm":null}</script>
 <script>
 "use strict";
@@ -2093,6 +2679,10 @@ const REGISTER_TYPE_NAMES = {
     uint16_t: "UINT16", uint32_t: "UINT32", float: "FLOAT32", string: "STRING", reserved: "reserved"
 };
 const TYPE_BYTES = { uint16_t: 2, uint32_t: 4, float: 4, string: 1, reserved: 2 };
+const REGISTER_BYTES = 2;
+const MAX_READ_REGISTERS = 125;
+const MAX_WRITE_REGISTERS = 123;
+const MAX_ENTRY_UINT16 = 65535;
 const ACCESS = ["RO", "RW", "WO"];
 const TABLE_FIELDS = ["address", "name", "type", "length", "access", "min", "max", "default", "nvmOffset"];
 const FLAGS = ["updateNotify", "busyReject", "writeCheck"];
@@ -2260,6 +2850,11 @@ function sampleProject() {
                 max: 0xffffffff, nvmOffset: UNUSED, summary: "内部専用のカウンタ例" })
         ]
     };
+}
+function enumConversionName(id, direction) {
+    const prefix = "modbus_";
+    const action = direction + "_reg_";
+    return id.startsWith(prefix) ? prefix + action + id.slice(prefix.length) : action + id;
 }
 function enumMemberCName(typeId, memberId) {
     return (typeId + "_" + memberId).toUpperCase();
@@ -2497,14 +3092,14 @@ function inspectProject(project) {
         if (NVM_API_SYMBOLS.has(name) || busyCallbackSymbols.has(name) || name.startsWith("MODBUS_RESET_GROUP_"))
             issue("配列長定義が生成APIの予約名です: " + name);
         const length = unsigned(entry.length);
-        if (name === "NVM_MAX_ENTRY_SIZE_BYTES" || name === "ACCESS_INTERNAL")
+        if (name === "NVM_MAX_ENTRY_SIZE_BYTES" || name === "MODBUS_REG_TABLE_COUNT" || name === "ACCESS_INTERNAL")
             issue("配列長定義 " + name + " は生成器の予約名です。");
         if (!isName(name))
             issue("配列長定義 " + (index + 1) + " 行目の名前が無効です。");
         else if (lengths.has(name))
             issue("配列長定義 " + name + " が重複しています。");
-        if (length === null || length < 1 || length > 65536) {
-            issue("配列長定義 " + (index + 1) + " 行目の長さは1〜65536の整数にしてください。");
+        if (length === null || length < 1 || length > MAX_ENTRY_UINT16) {
+            issue("配列長定義 " + (index + 1) + " 行目の長さは1〜" + MAX_ENTRY_UINT16 + "の整数にしてください。");
         }
         lengths.set(name, length);
         if (length !== null)
@@ -2516,8 +3111,8 @@ function inspectProject(project) {
         "reg_type_t", "access_mode_t", "reg_table_entry_t", "modbus_write_result_t", "modbus_reg_snapshot_t",
         "modbus_string_view_t", "modbus_reg_update_source_t", "modbus_reg_enum_wire_value_is_valid",
         "MODBUS_REG_ENUMS_SLAVE_H", "MODBUS_REG_ENUM_INTERNAL_SLAVE_H",
-        "NVM_TOTAL_SIZE", "NVM_MAX_OFFSET", "NVM_OFFSET_UNUSED",
-        "NVM_MAX_ENTRY_SIZE_BYTES", "ACCESS_INTERNAL",
+        "NVM_TOTAL_SIZE", "NVM_OFFSET_UNUSED",
+        "NVM_MAX_ENTRY_SIZE_BYTES", "MODBUS_REG_TABLE_COUNT", "ACCESS_INTERNAL",
         ...lengths.keys(), ...project.registers.map(row => row.name.trim())
     ]);
     for (const definition of project.enums) {
@@ -2527,7 +3122,7 @@ function inspectProject(project) {
         if (enumsById.has(definition.id))
             issue("列挙型ID " + definition.id + " が重複しています。");
         enumsById.set(definition.id, definition);
-        for (const symbol of [definition.id + "_t", definition.id + "_from_register", definition.id + "_to_register",
+        for (const symbol of [definition.id + "_t", enumConversionName(definition.id, "from"), enumConversionName(definition.id, "to"),
             ...definition.members.map(member => enumMemberCName(definition.id, member.id))]) {
             if (enumSymbols.has(symbol) || symbol.startsWith("MODBUS_IDX_") || /^u?int(?:_fast|_least)?\d+_t$/.test(symbol)) {
                 issue("生成するC識別子 " + symbol + " が重複しています。");
@@ -2584,7 +3179,7 @@ function inspectProject(project) {
         const name = row.name.trim();
         if (NVM_API_SYMBOLS.has(name) || busyCallbackSymbols.has(name) || name.startsWith("MODBUS_RESET_GROUP_"))
             issue("変数名が生成APIの予約名です: " + name, index, "name");
-        if (name === "NVM_MAX_ENTRY_SIZE_BYTES" || name === "ACCESS_INTERNAL")
+        if (name === "NVM_MAX_ENTRY_SIZE_BYTES" || name === "MODBUS_REG_TABLE_COUNT" || name === "ACCESS_INTERNAL")
             issue("変数名 " + name + " は生成器の予約名です。", index, "name");
         const label = (index + 1) + " 行目" + (name ? " " + name : "");
         const fail = (field, message) => issue(label + "　" + message, index, field);
@@ -2614,12 +3209,12 @@ function inspectProject(project) {
             fail("access", "内部専用の権限は - を指定してください。");
         const literalLength = unsigned(row.length);
         const length = literalLength ?? (reserved ? null : lengths.get(row.length.trim())) ?? null;
-        const validLength = length !== null && length >= 1 && length <= 65536 && (!string || (length >= 2 && length % 2 === 0));
+        const validLength = length !== null && length >= 1 && length <= MAX_ENTRY_UINT16 && (!string || (length >= 2 && length % 2 === 0));
         if (!validLength)
-            fail("length", string ? "文字列の配列長は2以上の偶数にしてください。" :
-                reserved ? "予約領域の配列長は1〜65536の整数にしてください。" : "配列長に1〜65536の整数か定義名を入力してください。");
+            fail("length", string ? "文字列の配列長は2〜" + (MAX_ENTRY_UINT16 - 1) + "の偶数にしてください。" :
+                reserved ? "予約領域の配列長は1〜" + MAX_ENTRY_UINT16 + "の整数にしてください。" : "配列長に1〜" + MAX_ENTRY_UINT16 + "の整数か定義名を入力してください。");
         const bytes = validLength && type !== null ? length * TYPE_BYTES[type] : null;
-        const registerCount = bytes === null ? null : bytes / 2;
+        const registerCount = bytes === null ? null : bytes / REGISTER_BYTES;
         counts.push(registerCount);
         if (typeof address === "number" && address <= 65535 && registerCount !== null) {
             if (address + registerCount > 65536)
@@ -2628,6 +3223,20 @@ function inspectProject(project) {
                 addressRanges.push({ start: address, end: address + registerCount, index, label });
         }
         const access = reserved || internal ? UNUSED : isOneOf(ACCESS, row.access) ? row.access : null;
+        // The parser transfers complete entries. RW must fit both operations.
+        if (type !== null && bytes !== null && access !== null) {
+            const writable = access === "RW" || access === "WO";
+            const maxRegs = writable ? MAX_WRITE_REGISTERS : MAX_READ_REGISTERS;
+            const limit = internal ? MAX_ENTRY_UINT16 : Math.min(MAX_ENTRY_UINT16, maxRegs * REGISTER_BYTES);
+            if (bytes > limit) {
+                const maxCount = string ? limit - limit % 2 : Math.floor(limit / TYPE_BYTES[type]);
+                const scope = reserved ? "予約領域" : REGISTER_TYPE_NAMES[type] + "（" + (internal ? "内部専用" : access) + "）";
+                const reason = internal ? "管理表のサイズ上限（16ビット）" :
+                    "Modbusの一括" + (writable ? "書き込み" : "読み出し") + "上限（" + maxRegs + "レジスタ）";
+                fail("length", scope + "の配列長は最大" + maxCount + (string ? "文字" : reserved ? "レジスタ" : "要素") +
+                    "です。" + reason + "を超えています。");
+            }
+        }
         if (access === null)
             fail("access", "アクセス権限を選んでください。");
         if (!reserved && (access === "RO" || internal)) {
@@ -2797,13 +3406,31 @@ const REGMAP_HEADER = String.raw `#ifndef MODBUS_REG_MAP_SLAVE_H
 @LENGTH_DEFS@
 /* NVM size and unused offset */
 #define NVM_TOTAL_SIZE     (@NVM_SIZE@U)
-#define NVM_MAX_OFFSET     (NVM_TOTAL_SIZE - 1U)
 #define NVM_OFFSET_UNUSED  (NVM_TOTAL_SIZE)
 
 /* Maximum byte size of one NVM-backed register entry. */
 #define NVM_MAX_ENTRY_SIZE_BYTES (@NVM_MAX_ENTRY_SIZE_BYTES@U)
 
 #endif
+`;
+const STRING_LENGTH_DECL = String.raw `uint16_t modbus_string_field_length(const char *data,
+                                    uint16_t field_size);
+`;
+const STRING_LENGTH_IMPL = String.raw `uint16_t modbus_string_field_length(const char *data,
+                                    uint16_t field_size)
+{
+    uint16_t length = 0U;
+
+    if (data != (void *)0)
+    {
+        while ((length < field_size) && (data[length] != '\0'))
+        {
+            ++length;
+        }
+    }
+    return length;
+}
+
 `;
 const REGMAP_INTERNAL_HEADER = String.raw `#ifndef MODBUS_REG_MAP_SLAVE_INTERNAL_H
 #define MODBUS_REG_MAP_SLAVE_INTERNAL_H
@@ -2829,25 +3456,29 @@ typedef enum {
     ACCESS_INTERNAL
 } access_mode_t;
 
+/*
+ * size (bytes) and length (elements) must both fit in uint16_t.
+ * Before increasing array limits, review both fields, size calculations
+ * and the Modbus transfer limits for a complete entry.
+ */
 typedef struct {
     uint16_t     modbus_addr;
     uint16_t     nvm_offset;
     uint16_t     size;
-    const void * default_value;
-    const void * min_value;
-    const void * max_value;
-    void       * ram_ptr;
+    uint16_t     value_index;
     reg_type_t   type;
     uint16_t     length;
     access_mode_t access;
 } reg_table_entry_t;
 
-extern const reg_table_entry_t g_reg_table_slave[];
+#define MODBUS_REG_TABLE_COUNT (@REG_TABLE_COUNT@U)
+
+@STORAGE@
+
+extern const reg_table_entry_t g_reg_table_slave[MODBUS_REG_TABLE_COUNT];
 extern const uint16_t g_reg_table_slave_size;
 
-uint16_t modbus_string_field_length(const char *data,
-                                    uint16_t field_size);
-int modbus_string_field_is_valid(const char *data,
+@STRING_LENGTH_DECL@int modbus_string_field_is_valid(const char *data,
                                  uint16_t field_size);
 
 #endif
@@ -2855,57 +3486,37 @@ int modbus_string_field_is_valid(const char *data,
 const REGMAP_FOOTER = String.raw `const uint16_t g_reg_table_slave_size = (uint16_t)(sizeof(g_reg_table_slave) / sizeof(g_reg_table_slave[0]));
 
 
-uint16_t modbus_string_field_length(const char *data,
-                                    uint16_t field_size)
-{
-    uint16_t length = 0U;
-
-    if (data == (const char *)0)
-    {
-        return 0U;
-    }
-    while ((length < field_size) && (data[length] != '\0'))
-    {
-        ++length;
-    }
-    return length;
-}
-
-int modbus_string_field_is_valid(const char *data,
+@STRING_LENGTH_IMPL@int modbus_string_field_is_valid(const char *data,
                                  uint16_t field_size)
 {
-    uint16_t i;
-    int found_nul = 0;
-    unsigned char ch;
+    int valid = 0;
 
-    if ((data == (const char *)0) || (field_size == 0U))
+    if ((data != (void *)0) && (field_size != 0U))
     {
-        return 0;
-    }
-    for (i = 0U; i < field_size; ++i)
-    {
-        ch = (unsigned char)data[i];
-        if (found_nul != 0)
+        uint16_t i = 0U;
+        int found_nul = 0;
+
+        valid = 1;
+        while ((i < field_size) && (valid != 0))
         {
-            if (ch != 0U)
+            unsigned char ch = (unsigned char)data[i];
+
+            if (ch == 0U)
             {
-                return 0;
+                found_nul = 1;
             }
-        }
-        else if (ch == 0U)
-        {
-            found_nul = 1;
-        }
-        else if ((ch < 0x20U) || (ch > 0x7EU))
-        {
-            return 0;
-        }
-        else
-        {
-            /* ASCII printable character. */
+            else if ((found_nul != 0) || (ch < 0x20U) || (ch > 0x7EU))
+            {
+                valid = 0;
+            }
+            else
+            {
+                /* @no_action ASCII printable character. */
+            }
+            ++i;
         }
     }
-    return 1;
+    return valid;
 }
 `;
 const ACCESS_HEADER_START = String.raw `#ifndef MODBUS_REG_ACCESS_SLAVE_H
@@ -2922,10 +3533,8 @@ const ACCESS_SOURCE_START = String.raw `#include "modbus_reg_access_slave.h"
 const ACCESS_NVM_HELPER = String.raw `
 /* Access function implementations */
 
-static void write_nvm_if_used(uint16_t offset, const void *data, uint16_t length)
+static void write_nvm_if_used(uint16_t offset)
 {
-    (void)data;
-    (void)length;
     if (offset != NVM_OFFSET_UNUSED)
     {
         modbus_reg_nvm_mark_dirty();
@@ -2936,42 +3545,56 @@ const ACCESS_STRING_HELPERS = String.raw `static uint16_t string_length_limited(
 {
     uint16_t len = 0U;
 
-    if (value == (const char *)0)
+    if (value == (void *)0)
     {
-        return max_size;
+        len = max_size;
     }
-
-    while ((len < max_size) && (value[len] != '\0'))
+    else
     {
-        ++len;
+        while ((len < max_size) && (value[len] != '\0'))
+        {
+            ++len;
+        }
     }
     return len;
 }
 
 static int is_valid_string_value(const char *value, uint16_t max_chars)
 {
-    uint16_t i;
-    unsigned char ch;
+    int valid = 0;
 
-    if ((value == (const char *)0) || (max_chars == 0U))
+    if ((value != (void *)0) && (max_chars != 0U))
     {
-        return 0;
-    }
+        uint16_t i = 0U;
+        unsigned char ch = (unsigned char)value[i];
 
-    for (i = 0U; i < max_chars; ++i)
-    {
-        ch = (unsigned char)value[i];
-        if (ch == '\0')
+        while ((i < max_chars) && (ch >= 0x20U) && (ch <= 0x7EU))
         {
-            return 1;
+            ++i;
+            ch = (unsigned char)value[i];
         }
-        if ((ch < 0x20U) || (ch > 0x7EU))
+        if (ch == 0U)
         {
-            return 0;
+            valid = 1;
         }
     }
+    return valid;
+}
 
-    return value[max_chars] == '\0';
+/* Compare the entire register field, including padding after any NUL. */
+static int is_same_string_field(const char *lhs, const char *rhs, size_t field_size)
+{
+    size_t i;
+    int same = 1;
+
+    for (i = 0U; i < field_size; ++i)
+    {
+        if (lhs[i] != rhs[i])
+        {
+            same = 0;
+        }
+    }
+    return same;
 }
 `;
 const PARSER_HEADER = String.raw `/*
@@ -2997,6 +3620,14 @@ void modbus_parse_and_reply(const uint8_t *rx_buf, uint16_t len);
 
 #endif /* MODBUSLAYER_MODBUS_PARSER_H_ */
 `;
+const READ_WORDS = String.raw `            for (j = 0U; j < entry->length; ++j)
+            {
+                uint16_t v = g_mb_ram_uint16[entry->value_index + j];
+                tx_buf[used] = (uint8_t)(v >> 8);
+                ++used;
+                tx_buf[used] = (uint8_t)(v & 0xFFU);
+                ++used;
+            }`;
 const PARSER_SOURCE = String.raw `#include "modbus_parser.h"
 @ENUM_INCLUDE@
 #include "modbus_reg_map_slave_internal.h"
@@ -3012,24 +3643,19 @@ const PARSER_SOURCE = String.raw `#include "modbus_parser.h"
 #define MODBUS_FUNC_DIAGNOSTICS            (0x08U)
 #define MODBUS_FUNC_WRITE_MULTIPLE_REGS    (0x10U)
 
-/* Diagnostics Sub-function Codes */
-#define MODBUS_DIAG_SUBFUNC_RETURN_QUERY   (0x0000U)
-
 /* Exception Codes */
 #define MODBUS_EXC_ILLEGAL_FUNCTION        (0x01U)
 #define MODBUS_EXC_ILLEGAL_DATA_ADDRESS    (0x02U)
 #define MODBUS_EXC_ILLEGAL_DATA_VALUE      (0x03U)
-#define MODBUS_EXC_SLAVE_DEVICE_FAILURE    (0x04U)
 
 /* Protocol Constants */
 #define MODBUS_MIN_FRAME_LENGTH            (8U)  /* addr + func + data + CRC */
 #define MODBUS_MAX_FRAME_LENGTH            (256U)
-#define MODBUS_SINGLE_REG_DATA_LENGTH      (4U)  /* 2 bytes address + 2 bytes data */
 #define MODBUS_WRITE_MULTI_HEADER_LENGTH   (7U)  /* 7 = addr(1) + func(1) + start(2) + count(2) + byte count(1) */
-#define MODBUS_WRITE_MULTI_MAX_REGS        (123U)
+#define MODBUS_WRITE_MULTI_MAX_REGS        (${MAX_WRITE_REGISTERS}U)
 
-#define MODBUS_REG_SIZE_BYTES    (2U)
-#define MODBUS_MAX_DATA_LENGTH   (252U)
+#define MODBUS_REG_SIZE_BYTES    (${REGISTER_BYTES}U)
+#define MODBUS_MAX_DATA_LENGTH   (MODBUS_WRITE_MULTI_MAX_REGS * MODBUS_REG_SIZE_BYTES)
 
 #define FLOAT_EPSILON (1.0e-6f)
 
@@ -3067,13 +3693,16 @@ static const reg_table_entry_t *find_read_entry_at_address(uint16_t address,
                                                          uint16_t *cursor)
 {
     uint16_t i;
-    uint16_t scanned;
+    uint16_t remaining;
     uint16_t total_regs;
     const reg_table_entry_t *entry;
+    const reg_table_entry_t *found = (void *)0;
 
     i = *cursor;
-    for (scanned = 0U; scanned < g_reg_table_slave_size; ++scanned)
+    remaining = g_reg_table_slave_size;
+    while (remaining != 0U)
     {
+        --remaining;
         if (i >= g_reg_table_slave_size)
         {
             i = 0U;
@@ -3091,10 +3720,11 @@ static const reg_table_entry_t *find_read_entry_at_address(uint16_t address,
             ((uint16_t)(address + total_regs) <= end_addr))
         {
             *cursor = i;
-            return entry;
+            found = entry;
+            remaining = 0U;
         }
     }
-    return (const reg_table_entry_t *)0;
+    return found;
 }
 
 static void modbus_send_frame(uint8_t slave_addr, const uint8_t *frame, uint16_t length)
@@ -3107,6 +3737,87 @@ static void modbus_send_frame(uint8_t slave_addr, const uint8_t *frame, uint16_t
     }
 }
 
+static int append_read_entry(const reg_table_entry_t *entry, uint8_t *tx_buf, uint16_t *position)
+{
+    int result = 0;
+    uint16_t used = *position;
+    uint16_t j;
+    const unsigned char *src;
+
+    switch (entry->type)
+    {
+        case REG_TYPE_UINT16:
+        case REG_TYPE_UINT16_ARRAY:
+@READ_WORDS@
+            break;
+
+        case REG_TYPE_UINT32:
+        case REG_TYPE_UINT32_ARRAY:
+        case REG_TYPE_FLOAT:
+        case REG_TYPE_FLOAT_ARRAY:
+            src = modbus_reg_bytes(entry);
+            if (src == (void *)0)
+            {
+                result = -1;
+            }
+            else
+            {
+                /* Send the stored bits of each 32-bit value, most significant byte first. */
+                for (j = 0U; j < entry->length; ++j)
+                {
+                    uint32_t v;
+                    (void)memcpy((unsigned char *)&v, &src[j * 4U], sizeof(v));
+                    tx_buf[used] = (uint8_t)(v >> 24);
+                    ++used;
+                    tx_buf[used] = (uint8_t)((v >> 16) & 0xFFU);
+                    ++used;
+                    tx_buf[used] = (uint8_t)((v >> 8) & 0xFFU);
+                    ++used;
+                    tx_buf[used] = (uint8_t)(v & 0xFFU);
+                    ++used;
+                }
+            }
+            break;
+
+        case REG_TYPE_STRING:
+            src = modbus_reg_bytes(entry);
+            if (src == (void *)0)
+            {
+                result = -1;
+            }
+            else
+            {
+                for (j = 0U; j < entry->length; j = (uint16_t)(j + 2U))
+                {
+                    tx_buf[used] = src[j];
+                    ++used;
+                    tx_buf[used] = src[j + 1U];
+                    ++used;
+                }
+            }
+            break;
+
+        case REG_TYPE_RESERVED:
+            for (j = 0U; j < entry->length; ++j)
+            {
+                tx_buf[used] = 0x00U;
+                ++used;
+                tx_buf[used] = 0x00U;
+                ++used;
+            }
+            break;
+
+        default:
+            result = -1;
+            break;
+    }
+    if (result == 0)
+    {
+        *position = used;
+    }
+    return result;
+}
+
 int handle_modbus_read(uint8_t slave_addr, uint16_t start_addr, uint16_t num_regs)
 {
     uint16_t end_addr;
@@ -3114,7 +3825,8 @@ int handle_modbus_read(uint8_t slave_addr, uint16_t start_addr, uint16_t num_reg
     uint16_t cursor;
     uint16_t first_index;
     uint8_t tx_buf[256];
-    uint8_t *p;
+    uint16_t used = 0U;
+    int result = 0;
 
     const reg_table_entry_t *entry;
 
@@ -3124,103 +3836,146 @@ int handle_modbus_read(uint8_t slave_addr, uint16_t start_addr, uint16_t num_reg
     cursor = 0U;
     first_index = 0U;
     expected = start_addr;
-    while (expected != end_addr)
+    while ((result == 0) && (expected != end_addr))
     {
         entry = find_read_entry_at_address(expected, end_addr, &cursor);
-        if (entry == (const reg_table_entry_t *)0)
+        if (entry == (void *)0)
         {
-            return -1;
+            result = -1;
         }
-        if (expected == start_addr)
+        else
         {
-            first_index = (uint16_t)(cursor - 1U);
+            if (expected == start_addr)
+            {
+                first_index = (uint16_t)(cursor - 1U);
+            }
+            expected = (uint16_t)(expected + (entry->size / MODBUS_REG_SIZE_BYTES));
         }
-        expected = (uint16_t)(expected + entry->size / MODBUS_REG_SIZE_BYTES);
     }
 
-    p = &tx_buf[0];
-    *p++ = slave_addr;
-    *p++ = 0x03;
-    *p++ = (uint8_t)(num_regs * 2U);
-
-    cursor = first_index;
-    expected = start_addr;
-    while (expected != end_addr)
+    if (result == 0)
     {
-        uint16_t j = 0;
-        const uint8_t *src;
+        tx_buf[used] = slave_addr;
+        ++used;
+        tx_buf[used] = 0x03;
+        ++used;
+        tx_buf[used] = (uint8_t)(num_regs * 2U);
+        ++used;
+
+        cursor = first_index;
+        expected = start_addr;
+    }
+    while ((result == 0) && (expected != end_addr))
+    {
         entry = find_read_entry_at_address(expected, end_addr, &cursor);
-        if (entry == (const reg_table_entry_t *)0)
+        if (entry == (void *)0)
         {
-            return -1;
+            result = -1;
         }
-        src = (const uint8_t *)entry->ram_ptr;
-
-        switch (entry->type)
+        else
         {
-            case REG_TYPE_UINT16:
-            case REG_TYPE_UINT16_ARRAY:
-                for (j = 0U; j < entry->length; ++j)
-                {
-                	uint16_t v;
-                	memcpy(&v, &src[j * 2], sizeof(v));
-                    *p++ = (uint8_t)(v >> 8);
-                    *p++ = (uint8_t)(v & 0xFF);
-                }
-                break;
-
-            case REG_TYPE_UINT32:
-            case REG_TYPE_UINT32_ARRAY:
-                for (j = 0U; j < entry->length; ++j)
-                {
-                    uint32_t v;
-					memcpy(&v, &src[j * 4], sizeof(v));
-                    *p++ = (uint8_t)(v >> 24);
-                    *p++ = (uint8_t)((v >> 16) & 0xFF);
-                    *p++ = (uint8_t)((v >> 8) & 0xFF);
-                    *p++ = (uint8_t)(v & 0xFF);
-                }
-                break;
-
-            case REG_TYPE_FLOAT:
-            case REG_TYPE_FLOAT_ARRAY:
-                for (j = 0U; j < entry->length; ++j)
-                {
-                    union { float f; uint32_t u; } u32f;
-                    memcpy(&u32f.f, &src[j * 4], sizeof(float));
-                    *p++ = (uint8_t)(u32f.u >> 24);
-                    *p++ = (uint8_t)((u32f.u >> 16) & 0xFF);
-                    *p++ = (uint8_t)((u32f.u >> 8) & 0xFF);
-                    *p++ = (uint8_t)(u32f.u & 0xFF);
-                }
-                break;
-
-            case REG_TYPE_STRING:
-                for (j = 0U; j < entry->length; j = (uint16_t)(j + 2U))
-                {
-                    *p++ = src[j];
-                    *p++ = src[j + 1U];
-                }
-                break;
-
-            case REG_TYPE_RESERVED:
-                for (j = 0U; j < entry->length; ++j)
-                {
-                    *p++ = 0x00U;
-                    *p++ = 0x00U;
-                }
-                break;
-
-            default:
-                break;
+            result = append_read_entry(entry, tx_buf, &used);
+            expected = (uint16_t)(expected + (entry->size / MODBUS_REG_SIZE_BYTES));
         }
-        expected = (uint16_t)(expected + entry->size / MODBUS_REG_SIZE_BYTES);
     }
 
-    (void)modbus_append_crc(tx_buf, (uint16_t)(p - tx_buf));
-    modbus_send_frame(slave_addr, tx_buf, (uint16_t)((uint16_t)(p - tx_buf) + 2U));
+    if (result == 0)
+    {
+        uint16_t frame_len;
 
-    return 0;
+        frame_len = modbus_append_crc(tx_buf, used);
+        modbus_send_frame(slave_addr, tx_buf, frame_len);
+    }
+    return result;
+}
+
+static void process_read_request(uint8_t slave_addr, const uint8_t *rx_buf, uint16_t len)
+{
+    if (len == MODBUS_MIN_FRAME_LENGTH)
+    {
+        uint16_t start_addr = (uint16_t)(((uint16_t)rx_buf[2] << 8U) | rx_buf[3]);
+        uint16_t num_regs = (uint16_t)(((uint16_t)rx_buf[4] << 8U) | (uint16_t)rx_buf[5]);
+
+        if ((num_regs < 1U) || (num_regs > ${MAX_READ_REGISTERS}U))
+        {
+            modbus_send_exception_response(slave_addr, MODBUS_FUNC_READ_HOLDING_REGS, MODBUS_EXC_ILLEGAL_DATA_VALUE);
+        }
+        else
+        {
+            int status = handle_modbus_read(slave_addr, start_addr, num_regs);
+
+            if (status != 0)
+            {
+                modbus_send_exception_response(slave_addr, MODBUS_FUNC_READ_HOLDING_REGS, MODBUS_EXC_ILLEGAL_DATA_ADDRESS);
+            }
+        }
+    }
+    else
+    {
+        modbus_send_exception_response(slave_addr, MODBUS_FUNC_READ_HOLDING_REGS, MODBUS_EXC_ILLEGAL_DATA_VALUE);
+    }
+}
+
+static void process_single_write_request(uint8_t slave_addr, const uint8_t *rx_buf, uint16_t len)
+{
+    if (len == MODBUS_MIN_FRAME_LENGTH)
+    {
+        uint16_t start_addr = (uint16_t)(((uint16_t)rx_buf[2] << 8U) | rx_buf[3]);
+
+        const uint8_t *data = &rx_buf[4];
+        int status = handle_modbus_multi_write(start_addr, 1U, data);
+
+        if (status == 0)
+        {
+            modbus_send_write_single_ack(slave_addr, start_addr, data);
+            modbus_reg_update_notify_master_write(start_addr, 1U);
+        }
+        else
+        {
+            modbus_send_exception_response(slave_addr, MODBUS_FUNC_WRITE_SINGLE_REG, (uint8_t)status);
+        }
+    }
+    else
+    {
+        modbus_send_exception_response(slave_addr, MODBUS_FUNC_WRITE_SINGLE_REG, MODBUS_EXC_ILLEGAL_DATA_VALUE);
+    }
+}
+
+static void process_multi_write_request(uint8_t slave_addr, const uint8_t *rx_buf, uint16_t len)
+{
+    if (len >= (MODBUS_WRITE_MULTI_HEADER_LENGTH + 2U)) /* 7 + CRC */
+    {
+        uint16_t start_addr = (uint16_t)(((uint16_t)rx_buf[2] << 8U) | (uint16_t)rx_buf[3]);
+        uint16_t num_regs = (uint16_t)(((uint16_t)rx_buf[4] << 8U) | (uint16_t)rx_buf[5]);
+
+        if ((num_regs > 0U) &&
+            (num_regs <= MODBUS_WRITE_MULTI_MAX_REGS) &&
+            (rx_buf[6] == (uint8_t)(num_regs * MODBUS_REG_SIZE_BYTES)) &&
+            (len == (uint16_t)(MODBUS_WRITE_MULTI_HEADER_LENGTH +
+                              (num_regs * MODBUS_REG_SIZE_BYTES) + 2U)))
+        {
+            const uint8_t *data = &rx_buf[7];
+            int status = handle_modbus_multi_write(start_addr, num_regs, data);
+
+            if (status == 0)
+            {
+                modbus_send_write_multi_ack(slave_addr, start_addr, num_regs);
+                modbus_reg_update_notify_master_write(start_addr, num_regs);
+            }
+            else
+            {
+                modbus_send_exception_response(slave_addr, MODBUS_FUNC_WRITE_MULTIPLE_REGS, (uint8_t)status);
+            }
+        }
+        else
+        {
+            modbus_send_exception_response(slave_addr, MODBUS_FUNC_WRITE_MULTIPLE_REGS, MODBUS_EXC_ILLEGAL_DATA_VALUE);
+        }
+    }
+    else
+    {
+        modbus_send_exception_response(slave_addr, MODBUS_FUNC_WRITE_MULTIPLE_REGS, MODBUS_EXC_ILLEGAL_DATA_VALUE);
+    }
 }
 
 void modbus_parse_and_reply(const uint8_t *rx_buf, uint16_t len)
@@ -3229,25 +3984,17 @@ void modbus_parse_and_reply(const uint8_t *rx_buf, uint16_t len)
     uint8_t function = 0U;
     int valid_frame = 0;
 
-    uint16_t start_addr = 0U;
-    uint16_t num_regs = 0U;
-    const uint8_t *data = (const uint8_t *)0;
-
-    int status = 0;
-
-    if ((rx_buf != (const uint8_t *)0) && (len >= MODBUS_MIN_FRAME_LENGTH) &&
+    if ((rx_buf != (void *)0) && (len >= MODBUS_MIN_FRAME_LENGTH) &&
         (len <= MODBUS_MAX_FRAME_LENGTH))
     {
-        if (modbus_user_accept_slave_address(rx_buf[0]) == 0U)
+        if (modbus_user_accept_slave_address(rx_buf[0]) != 0U)
         {
-            return;
-        }
-
-        if (modbus_validate_crc(rx_buf, len) != 0)
-        {
-            slave_addr = rx_buf[0];
-            function   = rx_buf[1];
-            valid_frame = 1;
+            if (modbus_validate_crc(rx_buf, len) != 0)
+            {
+                slave_addr = rx_buf[0];
+                function   = rx_buf[1];
+                valid_frame = 1;
+            }
         }
         /* A frame whose CRC does not match is discarded without a
            response: Modbus over Serial Line forbids replying to it. */
@@ -3258,50 +4005,11 @@ void modbus_parse_and_reply(const uint8_t *rx_buf, uint16_t len)
         switch (function)
         {
             case MODBUS_FUNC_READ_HOLDING_REGS:  /* 0x03: Read Holding Registers */
-                if (len == MODBUS_MIN_FRAME_LENGTH)
-                {
-                    start_addr = (uint16_t)(((uint16_t)rx_buf[2] << 8U) | rx_buf[3]);
-                    num_regs   = (uint16_t)(((uint16_t)rx_buf[4] << 8U) | (uint16_t)rx_buf[5]);
-                    if ((num_regs < 1U) || (num_regs > 125U))
-                    {
-                        modbus_send_exception_response(slave_addr, function, MODBUS_EXC_ILLEGAL_DATA_VALUE);
-                    }
-                    else
-                    {
-                        status = handle_modbus_read(slave_addr, start_addr, num_regs);
-                        if (status != 0)
-                        {
-                            modbus_send_exception_response(slave_addr, function, MODBUS_EXC_ILLEGAL_DATA_ADDRESS);
-                        }
-                    }
-                }
-                else
-                {
-                    modbus_send_exception_response(slave_addr, function, MODBUS_EXC_ILLEGAL_DATA_VALUE);
-                }
+                process_read_request(slave_addr, rx_buf, len);
                 break;
 
             case MODBUS_FUNC_WRITE_SINGLE_REG:  /* 0x06: Preset Single Register */
-                if (len == MODBUS_MIN_FRAME_LENGTH)
-            	{
-            		start_addr  = (uint16_t)(((uint16_t)rx_buf[2] << 8U) | rx_buf[3]);
-
-            		data = &rx_buf[4];
-            		status = handle_modbus_multi_write(start_addr, 1U, data);
-                    if (status == 0)
-                    {
-                        modbus_send_write_single_ack(slave_addr, start_addr, data);
-                        modbus_reg_update_notify_master_write(start_addr, 1U);
-                    }
-            		else
-            		{
-                        modbus_send_exception_response(slave_addr, function, (uint8_t)status);
-            		}
-            	}
-                else
-                {
-                    modbus_send_exception_response(slave_addr, function, MODBUS_EXC_ILLEGAL_DATA_VALUE);
-                }
+                process_single_write_request(slave_addr, rx_buf, len);
                 break;
 
             case MODBUS_FUNC_DIAGNOSTICS:  /* 0x08: Diagnostics (Sub Function 0) */
@@ -3317,39 +4025,7 @@ void modbus_parse_and_reply(const uint8_t *rx_buf, uint16_t len)
                 break;
 
             case MODBUS_FUNC_WRITE_MULTIPLE_REGS:  /* 0x10: Write Multiple Registers */
-                if (len >= (MODBUS_WRITE_MULTI_HEADER_LENGTH + 2U)) /* 7 + CRC */
-                {
-                    start_addr = (uint16_t)(((uint16_t)rx_buf[2] << 8U) | (uint16_t)rx_buf[3]);
-                    num_regs   = (uint16_t)(((uint16_t)rx_buf[4] << 8U) | (uint16_t)rx_buf[5]);
-
-                    if ((num_regs > 0U) &&
-                        (num_regs <= MODBUS_WRITE_MULTI_MAX_REGS) &&
-                        (rx_buf[6] == (uint8_t)(num_regs * MODBUS_REG_SIZE_BYTES)) &&
-                        (len == (uint16_t)(MODBUS_WRITE_MULTI_HEADER_LENGTH +
-                                          (num_regs * MODBUS_REG_SIZE_BYTES) + 2U)))
-                    {
-                    	data = &rx_buf[7];
-
-                    	status = handle_modbus_multi_write(start_addr, num_regs, data);
-                        if (status == 0)
-                        {
-                            modbus_send_write_multi_ack(slave_addr, start_addr, num_regs);
-                            modbus_reg_update_notify_master_write(start_addr, num_regs);
-                        }
-                    	else
-                    	{
-                            modbus_send_exception_response(slave_addr, function, (uint8_t)status);
-                    	}
-                    }
-                    else
-                    {
-                        modbus_send_exception_response(slave_addr, function, MODBUS_EXC_ILLEGAL_DATA_VALUE);
-                    }
-                }
-                else
-                {
-                    modbus_send_exception_response(slave_addr, function, MODBUS_EXC_ILLEGAL_DATA_VALUE);
-                }
+                process_multi_write_request(slave_addr, rx_buf, len);
                 break;
 
             default:
@@ -3362,11 +4038,9 @@ void modbus_parse_and_reply(const uint8_t *rx_buf, uint16_t len)
 void modbus_send_echo_response(uint8_t slave_addr, const uint8_t *rx_buf, uint16_t len)
 {
     uint8_t frame[256];
-    uint16_t i;
-    uint16_t frame_len = 0U;
     int is_valid = 1;
 
-    if ((rx_buf == (const uint8_t *)0) || (len < MODBUS_MIN_FRAME_LENGTH))
+    if ((rx_buf == (void *)0) || (len < MODBUS_MIN_FRAME_LENGTH))
     {
         is_valid = 0;
     }
@@ -3374,9 +4048,16 @@ void modbus_send_echo_response(uint8_t slave_addr, const uint8_t *rx_buf, uint16
     {
         is_valid = 0;
     }
+    else
+    {
+        /* @no_action Valid frame length: keep is_valid set. */
+    }
 
     if (is_valid != 0)
     {
+        uint16_t i;
+        uint16_t frame_len;
+
         frame[0] = slave_addr;
 
         for (i = 1U; i < (uint16_t)(len - 2U); ++i)
@@ -3437,35 +4118,45 @@ void modbus_send_write_single_ack(uint8_t slave_addr, uint16_t addr, const uint8
     modbus_send_frame(slave_addr, tx_buf, 8U);
 }
 
-int modbus_validate_crc(const uint8_t* frame, uint16_t length)
+static uint16_t calculate_crc(const uint8_t *frame, uint16_t length)
 {
+    uint16_t crc = 0xFFFFU;
     uint16_t i;
     uint8_t j;
-    uint16_t crc = 0xFFFFU;
-    uint16_t recv_crc = 0U;
+
+    for (i = 0U; i < length; ++i)
+    {
+        uint16_t byte;
+
+        byte = (uint16_t)frame[i];
+        crc ^= byte;
+
+        for (j = 0U; j < 8U; ++j)
+        {
+            if ((crc & 0x0001U) != 0U)
+            {
+                crc = (uint16_t)((crc >> 1U) ^ 0xA001U);
+            }
+            else
+            {
+                crc = (uint16_t)(crc >> 1U);
+            }
+        }
+    }
+
+    return crc;
+}
+
+int modbus_validate_crc(const uint8_t* frame, uint16_t length)
+{
     int result = 0;
-    uint16_t byte;
 
     if (length >= 3U)
     {
-        for (i = 0U; i < (uint16_t)(length - 2U); ++i)
-        {
-            byte = (uint16_t)frame[i];
-            crc ^= byte;
+        uint16_t crc;
+        uint16_t recv_crc;
 
-            for (j = 0U; j < 8U; ++j)
-            {
-                if ((crc & 0x0001U) != 0U)
-                {
-                    crc = (uint16_t)((crc >> 1U) ^ 0xA001U);
-                }
-                else
-                {
-                    crc = (uint16_t)(crc >> 1U);
-                }
-            }
-        }
-
+        crc = calculate_crc(frame, (uint16_t)(length - 2U));
         recv_crc = (uint16_t)(((uint16_t)frame[length - 1U] << 8U) | (uint16_t)frame[length - 2U]);
 
         if (crc == recv_crc)
@@ -3492,55 +4183,45 @@ void modbus_send_exception_response(uint8_t slave_addr, uint8_t function_code, u
 
 uint16_t modbus_append_crc(uint8_t* frame, uint16_t len_without_crc)
 {
-    uint16_t crc = 0xFFFFU;
-    uint16_t i;
-    uint8_t j;
-    uint16_t byte;
-
-    for (i = 0U; i < len_without_crc; ++i)
-    {
-        byte = (uint16_t)frame[i];
-        crc ^= byte;
-
-        for (j = 0U; j < 8U; ++j)
-        {
-            if ((crc & 0x0001U) != 0U)
-            {
-                crc = (uint16_t)((crc >> 1U) ^ 0xA001U);
-            }
-            else
-            {
-                crc = (uint16_t)(crc >> 1U);
-            }
-        }
-    }
+    uint16_t crc = calculate_crc(frame, len_without_crc);
 
     frame[len_without_crc]     = (uint8_t)(crc & 0xFFU);
-    frame[len_without_crc + 1] = (uint8_t)((crc >> 8U) & 0xFFU);
+    frame[len_without_crc + 1U] = (uint8_t)((crc >> 8U) & 0xFFU);
 
     return (uint16_t)(len_without_crc + 2U);
 }
 `;
-const PARSER_ATOMIC = String.raw `@SNAPSHOT_TYPE@
-@GROUP_COPY_TYPE@
-typedef union
+const PARSER_SNAPSHOT_HELPERS = String.raw `static void snapshot_initialize(modbus_reg_snapshot_t *snapshot)
 {
-    uint8_t bytes[MODBUS_MAX_DATA_LENGTH];
-    uint32_t align_uint32;
-    float align_float;
-} modbus_write_scratch_t;
+@INITIALIZE@
+}
 
-static modbus_write_scratch_t s_write_scratch;
-
+static void snapshot_set_after_pointer(modbus_reg_snapshot_t *snapshot,
+                                       uint16_t table_index,
+                                       const unsigned char *after_value)
+{
+    switch (table_index)
+    {
+@SET_POINTER@
+        default:
+            /* @no_action Not a group validation member. */
+            break;
+    }
+}
+`;
+const PARSER_ATOMIC = String.raw `@SNAPSHOT_TYPE@
 static const reg_table_entry_t *find_entry_at_address(
     uint16_t address, uint16_t *table_index, uint16_t *cursor)
 {
     uint16_t i;
-    uint16_t scanned;
+    uint16_t remaining;
+    const reg_table_entry_t *found = (void *)0;
 
     i = *cursor;
-    for (scanned = 0U; scanned < g_reg_table_slave_size; ++scanned)
+    remaining = g_reg_table_slave_size;
+    while (remaining != 0U)
     {
+        --remaining;
         if (i >= g_reg_table_slave_size)
         {
             i = 0U;
@@ -3550,11 +4231,12 @@ static const reg_table_entry_t *find_entry_at_address(
         {
             *table_index = i;
             *cursor = (uint16_t)(i + 1U);
-            return &g_reg_table_slave[i];
+            found = &g_reg_table_slave[i];
+            remaining = 0U;
         }
         ++i;
     }
-    return (const reg_table_entry_t *)0;
+    return found;
 }
 
 static uint16_t entry_register_count(const reg_table_entry_t *entry)
@@ -3562,140 +4244,131 @@ static uint16_t entry_register_count(const reg_table_entry_t *entry)
     return (uint16_t)(entry->size / MODBUS_REG_SIZE_BYTES);
 }
 
-static void scratch_reset(uint16_t *front, uint16_t *back)
-{
-    *front = 0U;
-    *back = MODBUS_MAX_DATA_LENGTH;
-}
-
-static void *scratch_allocate(const reg_table_entry_t *entry,
-                              uint16_t *front, uint16_t *back)
-{
-    uint16_t new_back;
-    void *result;
-
-    if ((entry->type == REG_TYPE_UINT32) ||
-        (entry->type == REG_TYPE_UINT32_ARRAY) ||
-        (entry->type == REG_TYPE_FLOAT) ||
-        (entry->type == REG_TYPE_FLOAT_ARRAY))
-    {
-        if (entry->size > *back)
-        {
-            return (void *)0;
-        }
-        new_back = (uint16_t)(*back - entry->size);
-        if (new_back < *front)
-        {
-            return (void *)0;
-        }
-        *back = new_back;
-        result = &s_write_scratch.bytes[new_back];
-    }
-    else
-    {
-        if ((uint16_t)(*back - *front) < entry->size)
-        {
-            return (void *)0;
-        }
-        result = &s_write_scratch.bytes[*front];
-        *front = (uint16_t)(*front + entry->size);
-    }
-    return result;
-}
-
 static int decode_entry_after_value(const reg_table_entry_t *entry,
                                     const uint8_t *data,
-                                    void *after_value)
+                                    uint8_t *after_value)
 {
-    uint16_t i;
-    uint16_t value16;
-    uint32_t value32;
-    uint16_t *dst16;
-    uint32_t *dst32;
-    float *dst_float;
-    const uint16_t *min16;
-    const uint16_t *max16;
-    const uint32_t *min32;
-    const uint32_t *max32;
-    const float *min_float;
-    const float *max_float;
-    union { uint32_t u32; float f; } conv;
+    uint16_t i = 0U;
+    int result = 0;
 
+    /* The generator assigns one min/max pair to all elements of each numeric entry. */
     switch (entry->type)
     {
         case REG_TYPE_UINT16:
         case REG_TYPE_UINT16_ARRAY:
-            dst16 = (uint16_t *)after_value;
-            min16 = (const uint16_t *)entry->min_value;
-            max16 = (const uint16_t *)entry->max_value;
-            for (i = 0U; i < entry->length; ++i)
+        {
+@if_uint16@            uint16_t min16;@end@
+            uint16_t max16;
+
+@if_uint16@            min16 = @min_uint16@;@end@
+            max16 = @max_uint16@;
+            while ((result == 0) && (i < entry->length))
             {
+                uint16_t value16;
+
                 value16 = (uint16_t)(((uint16_t)data[i * 2U] << 8U) |
-                                     (uint16_t)data[i * 2U + 1U]);
-                if ((value16 < min16[i]) || (value16 > max16[i]))
+                                     (uint16_t)data[(i * 2U) + 1U]);
+                if (@if_uint16@(value16 < min16) || @end@(value16 > max16))
                 {
-                    return -1;
+                    result = -1;
                 }
-                dst16[i] = value16;
+                else
+                {
+                    (void)memcpy(&after_value[i * sizeof(value16)],
+                                 (unsigned char *)&value16, sizeof(value16));
+                }
+                ++i;
             }
-            return 0;
+            break;
+        }
 
         case REG_TYPE_UINT32:
         case REG_TYPE_UINT32_ARRAY:
-            dst32 = (uint32_t *)after_value;
-            min32 = (const uint32_t *)entry->min_value;
-            max32 = (const uint32_t *)entry->max_value;
-            for (i = 0U; i < entry->length; ++i)
+        {
+@if_uint32@            uint32_t min32;@end@
+            uint32_t max32;
+
+@if_uint32@            min32 = @min_uint32@;@end@
+            max32 = @max_uint32@;
+            while ((result == 0) && (i < entry->length))
             {
+                uint32_t value32;
+
                 value32 = ((uint32_t)data[i * 4U] << 24U) |
-                          ((uint32_t)data[i * 4U + 1U] << 16U) |
-                          ((uint32_t)data[i * 4U + 2U] << 8U) |
-                          (uint32_t)data[i * 4U + 3U];
-                if ((value32 < min32[i]) || (value32 > max32[i]))
+                          ((uint32_t)data[(i * 4U) + 1U] << 16U) |
+                          ((uint32_t)data[(i * 4U) + 2U] << 8U) |
+                          (uint32_t)data[(i * 4U) + 3U];
+                if (@if_uint32@(value32 < min32) || @end@(value32 > max32))
                 {
-                    return -1;
+                    result = -1;
                 }
-                dst32[i] = value32;
+                else
+                {
+                    (void)memcpy(&after_value[i * sizeof(value32)],
+                                 (unsigned char *)&value32, sizeof(value32));
+                }
+                ++i;
             }
-            return 0;
+            break;
+        }
 
         case REG_TYPE_FLOAT:
         case REG_TYPE_FLOAT_ARRAY:
-            dst_float = (float *)after_value;
-            min_float = (const float *)entry->min_value;
-            max_float = (const float *)entry->max_value;
-            for (i = 0U; i < entry->length; ++i)
+        {
+            float min_float;
+            float max_float;
+
+            min_float = @min_float@;
+            max_float = @max_float@;
+            while ((result == 0) && (i < entry->length))
             {
-                conv.u32 = ((uint32_t)data[i * 4U] << 24U) |
-                           ((uint32_t)data[i * 4U + 1U] << 16U) |
-                           ((uint32_t)data[i * 4U + 2U] << 8U) |
-                           (uint32_t)data[i * 4U + 3U];
-                if (!((conv.f >= min_float[i]) &&
-                      (conv.f <= max_float[i])))
+                uint32_t wire_bits;
+                float decoded;
+
+                wire_bits = ((uint32_t)data[i * 4U] << 24U) |
+                            ((uint32_t)data[(i * 4U) + 1U] << 16U) |
+                            ((uint32_t)data[(i * 4U) + 2U] << 8U) |
+                            (uint32_t)data[(i * 4U) + 3U];
+                (void)memcpy((unsigned char *)&decoded, (unsigned char *)&wire_bits, sizeof(decoded));
+                if (!((decoded >= min_float) &&
+                      (decoded <= max_float)))
                 {
-                    return -1;
+                    result = -1;
                 }
-                dst_float[i] = conv.f;
+                else
+                {
+                    (void)memcpy(&after_value[i * sizeof(decoded)],
+                                 (unsigned char *)&decoded, sizeof(decoded));
+                }
+                ++i;
             }
-            return 0;
+            break;
+        }
 
         case REG_TYPE_STRING:
             if (modbus_string_field_is_valid(
                     (const char *)data, entry->size) == 0)
             {
-                return -1;
+                result = -1;
             }
-            (void)memcpy(after_value, data, entry->size);
-            return 0;
+            else
+            {
+                (void)memcpy(after_value, data, entry->size);
+            }
+            break;
 
         default:
-            return -1;
+            result = -1;
+            break;
     }
+    return result;
 }
 
 static modbus_write_result_t normalize_user_write_result(
     modbus_write_result_t result)
 {
+    modbus_write_result_t normalized;
+
     switch (result)
     {
         case MODBUS_WRITE_OK:
@@ -3703,147 +4376,175 @@ static modbus_write_result_t normalize_user_write_result(
         case MODBUS_WRITE_ILLEGAL_VALUE:
         case MODBUS_WRITE_DEVICE_FAILURE:
         case MODBUS_WRITE_DEVICE_BUSY:
-            return result;
+            normalized = result;
+            break;
         default:
-            return MODBUS_WRITE_DEVICE_FAILURE;
+            normalized = MODBUS_WRITE_DEVICE_FAILURE;
+            break;
     }
+    return normalized;
 }
 
+@LOAD_ENUM@
 static modbus_write_result_t run_user_write_check(
     uint16_t table_index,
     const reg_table_entry_t *entry,
-    const void *after_value)
+    const unsigned char *after_value)
 {
-    switch (table_index)
-    {
-@CHECKS@
-        default:
-@DEFAULT_CHECK@
-            return MODBUS_WRITE_OK;
-    }
+@WRITE_CHECK_BODY@
 }
 
-static void snapshot_initialize(modbus_reg_snapshot_t *snapshot)
+@SNAPSHOT_HELPERS@
+struct modbus_write_plan
 {
-@INITIALIZE@
-}
-
-static void snapshot_set_after_pointer(modbus_reg_snapshot_t *snapshot,
-                                       uint16_t table_index,
-                                       const void *after_value)
-{
-    switch (table_index)
-    {
-@SET_POINTER@
-        default:
-            break;
-    }
-}
-
-static int handle_modbus_multi_write(uint16_t start_addr,
-                                     uint16_t num_regs,
-                                     const uint8_t *data)
-{
-    uint32_t end_addr32;
+    uint16_t start_addr;
     uint16_t end_addr;
-    uint16_t expected;
-    uint16_t table_index;
-    uint16_t cursor;
     uint16_t first_index;
-    uint16_t entry_regs;
-    uint16_t front;
-    uint16_t back;
-    const uint8_t *entry_data;
-    const reg_table_entry_t *entry;
-    void *after_value;
-    modbus_reg_snapshot_t snapshot;
-@GROUP_COPY_VAR@
-    modbus_write_result_t user_result;
-    uint8_t nvm_changed = 0U;
+@SNAPSHOT_FIELD@
 @GROUP_FLAGS@
+};
 
-    if ((data == (const uint8_t *)0) || (num_regs == 0U) ||
+/* Check the whole range before decoding or invoking value checks. */
+static int check_write_range(struct modbus_write_plan *plan,
+                             uint16_t start_addr,
+                             uint16_t num_regs,
+                             const uint8_t *data)
+{
+    int result = 0;
+    uint16_t expected = start_addr;
+    uint16_t cursor = 0U;
+    uint32_t end_addr32 = (uint32_t)start_addr + (uint32_t)num_regs;
+
+    if ((data == (void *)0) || (num_regs == 0U) ||
         (num_regs > (MODBUS_MAX_DATA_LENGTH / MODBUS_REG_SIZE_BYTES)))
     {
-        return MODBUS_EXC_ILLEGAL_DATA_VALUE;
+        result = MODBUS_EXC_ILLEGAL_DATA_VALUE;
     }
-    end_addr32 = (uint32_t)start_addr + (uint32_t)num_regs;
-    if (end_addr32 > 0x10000UL)
+    else if (end_addr32 > 0x10000UL)
     {
-        return MODBUS_EXC_ILLEGAL_DATA_ADDRESS;
+        result = MODBUS_EXC_ILLEGAL_DATA_ADDRESS;
     }
-    end_addr = (uint16_t)end_addr32;
+    else
+    {
+        plan->start_addr = start_addr;
+        plan->end_addr = (uint16_t)end_addr32;
+    }
 
-    cursor = 0U;
-    first_index = 0U;
-    expected = start_addr;
-    while (expected != end_addr)
+    while ((result == 0) && (expected != plan->end_addr))
     {
+        uint16_t next_addr = expected;
+        uint16_t table_index;
+        const reg_table_entry_t *entry;
+
         entry = find_entry_at_address(expected, &table_index, &cursor);
-        if ((entry == (const reg_table_entry_t *)0) ||
+        if ((entry == (void *)0) ||
             (entry->type == REG_TYPE_RESERVED) ||
             (entry->access == ACCESS_READ) ||
             (entry->access == ACCESS_INTERNAL))
         {
-            return MODBUS_EXC_ILLEGAL_DATA_ADDRESS;
+            result = MODBUS_EXC_ILLEGAL_DATA_ADDRESS;
         }
-        entry_regs = entry_register_count(entry);
-        if ((entry_regs == 0U) ||
-            ((uint32_t)expected + entry_regs > end_addr32))
+        else
         {
-            return MODBUS_EXC_ILLEGAL_DATA_ADDRESS;
-        }
-        if (modbus_write_guard_entry_is_busy(table_index) != MB_FALSE)
-        {
-            return MODBUS_EXCEPTION_SLAVE_DEVICE_BUSY;
-        }
-        if (expected == start_addr)
-        {
-            first_index = table_index;
-        }
-        expected = (uint16_t)(expected + entry_regs);
-    }
+            uint16_t entry_regs = entry_register_count(entry);
 
-    snapshot_initialize(&snapshot);
-    scratch_reset(&front, &back);
-    cursor = first_index;
-    expected = start_addr;
-    while (expected != end_addr)
-    {
-        entry = find_entry_at_address(expected, &table_index, &cursor);
-        after_value = scratch_allocate(entry, &front, &back);
-        if (after_value == (void *)0)
-        {
-            return MODBUS_EXC_SLAVE_DEVICE_FAILURE;
+            if ((entry_regs == 0U) ||
+                (((uint32_t)expected + entry_regs) > end_addr32))
+            {
+                result = MODBUS_EXC_ILLEGAL_DATA_ADDRESS;
+            }
+            else if (modbus_write_guard_entry_is_busy(table_index) != MB_FALSE)
+            {
+                result = MODBUS_EXCEPTION_SLAVE_DEVICE_BUSY;
+            }
+            /* The const table maps to fixed RAM. Reject the whole range before
+             * any callback or commit if even one destination is unavailable. */
+            else if (modbus_reg_bytes(entry) == (void *)0)
+            {
+                result = (int)MODBUS_WRITE_DEVICE_FAILURE;
+            }
+            else
+            {
+                next_addr = (uint16_t)(expected + entry_regs);
+            }
         }
-        entry_data = &data[(uint16_t)(expected - start_addr) * 2U];
-        if (decode_entry_after_value(entry, entry_data, after_value) != 0)
+
+        if ((result == 0) && (expected == start_addr))
         {
-            return MODBUS_EXC_ILLEGAL_DATA_VALUE;
+            plan->first_index = table_index;
         }
-        user_result = normalize_user_write_result(
-            run_user_write_check(table_index, entry, after_value));
-        if (user_result != MODBUS_WRITE_OK)
-        {
-            return (int)user_result;
-        }
-        snapshot_set_after_pointer(&snapshot, table_index, after_value);
-@GROUP_MEMBERS@
-        expected = (uint16_t)(expected + entry_register_count(entry));
+        expected = next_addr;
     }
+    return result;
+}
+
+/* Stage native bytes at the request offset. Only commit writes to register RAM. */
+static int prepare_write_values(@PLAN_QUALIFIER@struct modbus_write_plan *plan,
+                                const uint8_t *data,
+                                uint8_t *scratch)
+{
+    int result = 0;
+    uint16_t cursor = plan->first_index;
+    uint16_t expected = plan->start_addr;
+
+@SNAPSHOT_INIT@
+@GROUP_INIT@
+    while ((result == 0) && (expected != plan->end_addr))
+    {
+        uint16_t table_index;
+        const reg_table_entry_t *entry;
+        uint16_t offset = (uint16_t)((expected - plan->start_addr) * MODBUS_REG_SIZE_BYTES);
+        uint8_t *after_value = &scratch[offset];
+
+        entry = find_entry_at_address(expected, &table_index, &cursor);
+        if (decode_entry_after_value(entry, &data[offset], after_value) != 0)
+        {
+            result = MODBUS_EXC_ILLEGAL_DATA_VALUE;
+        }
+        else
+        {
+            result = (int)normalize_user_write_result(
+                run_user_write_check(table_index, entry, after_value));
+        }
+        if (result == 0)
+        {
+@SNAPSHOT_SET@
+@GROUP_MEMBERS@
+            expected = (uint16_t)(expected + entry_register_count(entry));
+        }
+    }
+    return result;
+}
+
+static int validate_write_groups(const struct modbus_write_plan *plan)
+{
+    int result = 0;
 
 @GROUP_VALIDATE@
+    return result;
+}
 
-    scratch_reset(&front, &back);
-    cursor = first_index;
-    expected = start_addr;
-    while (expected != end_addr)
+/* Use the same offsets only after all checks have passed. */
+static void commit_write_values(const struct modbus_write_plan *plan,
+                                const uint8_t *scratch)
+{
+    uint16_t expected = plan->start_addr;
+    uint16_t cursor = plan->first_index;
+    uint8_t nvm_changed = 0U;
+
+    while (expected != plan->end_addr)
     {
+        uint16_t table_index;
+        const reg_table_entry_t *entry;
+        uint16_t offset = (uint16_t)((expected - plan->start_addr) * MODBUS_REG_SIZE_BYTES);
+        const uint8_t *after_value = &scratch[offset];
+        unsigned char *ram;
+
         entry = find_entry_at_address(expected, &table_index, &cursor);
-        after_value = scratch_allocate(entry, &front, &back);
-        if (memcmp(entry->ram_ptr, after_value, entry->size) != 0)
+        ram = modbus_reg_bytes(entry);
+        if (memcmp(ram, after_value, entry->size) != 0)
         {
-            (void)memcpy(entry->ram_ptr, after_value, entry->size);
+            (void)memcpy(ram, after_value, entry->size);
             if (entry->nvm_offset != NVM_OFFSET_UNUSED)
             {
                 nvm_changed = 1U;
@@ -3855,7 +4556,30 @@ static int handle_modbus_multi_write(uint16_t start_addr,
     {
         modbus_reg_nvm_mark_dirty();
     }
-    return 0;
+}
+
+static int handle_modbus_multi_write(uint16_t start_addr,
+                                     uint16_t num_regs,
+                                     const uint8_t *data)
+{
+    static uint8_t s_write_scratch[MODBUS_MAX_DATA_LENGTH];
+    struct modbus_write_plan plan;
+    int result;
+
+    result = check_write_range(&plan, start_addr, num_regs, data);
+    if (result == 0)
+    {
+        result = prepare_write_values(&plan, data, s_write_scratch);
+    }
+    if (result == 0)
+    {
+        result = validate_write_groups(&plan);
+    }
+    if (result == 0)
+    {
+        commit_write_values(&plan, s_write_scratch);
+    }
+    return result;
 }
 `;
 const ACCESS_SCALAR_H = String.raw `@BASE@ get_@NAME@(void);
@@ -3868,19 +4592,19 @@ int set_@NAME@(@BASE@ value);
 const ACCESS_MASK_H = String.raw `int set_@NAME@_masked(@BASE@ mask, @BASE@ value);`;
 const ACCESS_SCALAR_C = String.raw `@BASE@ get_@NAME@(void)
 {
-    return @READ@(g_reg_table_slave[MODBUS_IDX_@NAME@].ram_ptr);
+    return g_mb_ram_@POOL@[@SLOT@];
 }
 @SETTER@@BASE@ get_@NAME@_min(void)
 {
-    return @READ@(g_reg_table_slave[MODBUS_IDX_@NAME@].min_value);
+    return g_mb_min_@POOL@[@SLOT@];
 }
 @BASE@ get_@NAME@_max(void)
 {
-    return @READ@(g_reg_table_slave[MODBUS_IDX_@NAME@].max_value);
+    return g_mb_max_@POOL@[@SLOT@];
 }
 @BASE@ get_@NAME@_default(void)
 {
-    return @READ@(g_reg_table_slave[MODBUS_IDX_@NAME@].default_value);
+    return g_mb_default_@POOL@[@SLOT@];
 }
 
 `;
@@ -3904,9 +4628,8 @@ const ACCESS_SCALAR_SET_NOTIFY = String.raw `int set_@NAME@(@BASE@ value)
 const ACCESS_MASK_C = String.raw `int set_@NAME@_masked(@BASE@ mask, @BASE@ value)
 {
     @BASE@ current = get_@NAME@();
-    value &= mask;  /* mask outside bits are cleared */
     current &= (@BASE@)(~mask);
-    current |= value;
+    current |= (value & mask);
     return set_@NAME@(current);
 }
 `;
@@ -3916,26 +4639,27 @@ const ACCESS_SCALAR_CORE = String.raw `static int @SET@(uint16_t table_index, @B
     @BASE@ min_value;
     @BASE@ max_value;
     @BASE@ current;
+    int result;
 
     entry = &g_reg_table_slave[table_index];
-    min_value = *((const @BASE@ *)entry->min_value);
-    max_value = *((const @BASE@ *)entry->max_value);
-    current = *((const @BASE@ *)entry->ram_ptr);
+    min_value = g_mb_min_@POOL@[entry->value_index];
+    max_value = g_mb_max_@POOL@[entry->value_index];
+    current = g_mb_ram_@POOL@[entry->value_index];
 
     if ((value < min_value) || (value > max_value))
     {
-        return 0;
+        result = 0;
     }
-
-    if (value != current)
+    else
     {
-        *((@BASE@ *)entry->ram_ptr) = value;
-        write_nvm_if_used(entry->nvm_offset,
-                          entry->ram_ptr,
-                          (uint16_t)sizeof(value));
+        if (value != current)
+        {
+            g_mb_ram_@POOL@[entry->value_index] = value;
+            write_nvm_if_used(entry->nvm_offset);
+        }
+        result = 1;
     }
-
-    return 1;
+    return result;
 }
 `;
 const ACCESS_ARRAY_H = String.raw `@BASE@ get_@NAME@(uint16_t index);
@@ -3946,46 +4670,56 @@ int set_@NAME@(uint16_t index, @BASE@ value);
 `;
 const ACCESS_ARRAY_C = String.raw `@BASE@ get_@NAME@(uint16_t index)
 {
-    if (index >= @COUNT@U) { return (@BASE@)0; }
-    return ((@BASE@ *)(g_reg_table_slave[MODBUS_IDX_@NAME@].ram_ptr))[index];
+    @BASE@ result = (@BASE@)0;
+
+    if (index < @COUNT@U)
+    {
+        result = g_mb_ram_@POOL@[@SLOT@ + index];
+    }
+    return result;
 }
 int set_@NAME@(uint16_t index, @BASE@ value)
 {
-    const @BASE@ min = @READ@(g_reg_table_slave[MODBUS_IDX_@NAME@].min_value);
-    const @BASE@ max = @READ@(g_reg_table_slave[MODBUS_IDX_@NAME@].max_value);
-    @BASE@ * const ram = (@BASE@ *)(g_reg_table_slave[MODBUS_IDX_@NAME@].ram_ptr);
-    @BASE@ current;
-    uint16_t nvm_offset;
-    if (index >= @COUNT@U) { return 0; }
-    if ((value < min) || (value > max))
-    {
-        return 0;
-    }
+    const @BASE@ min = g_mb_min_@POOL@[@SLOT@];
+    const @BASE@ max = g_mb_max_@POOL@[@SLOT@];
+    int result = 0;
 
-    current = ram[index];
-    if (value != current)
+    if ((index < @COUNT@U) && !((value < min) || (value > max)))
     {
-        ram[index] = value;
-        if (g_reg_table_slave[MODBUS_IDX_@NAME@].nvm_offset != NVM_OFFSET_UNUSED)
+        @BASE@ * const ram = &g_mb_ram_@POOL@[@SLOT@];
+        const @BASE@ current = ram[index];
+
+        if (value != current)
         {
-            nvm_offset = (uint16_t)(g_reg_table_slave[MODBUS_IDX_@NAME@].nvm_offset + (uint16_t)(index * sizeof(@BASE@)));
-            write_nvm_if_used(nvm_offset, &ram[index], (uint16_t)sizeof(value));
+            ram[index] = value;
+            if (g_reg_table_slave[MODBUS_IDX_@NAME@].nvm_offset != NVM_OFFSET_UNUSED)
+            {
+                const uint16_t nvm_offset = (uint16_t)(g_reg_table_slave[MODBUS_IDX_@NAME@].nvm_offset +
+                                                        (uint16_t)(index * sizeof(@BASE@)));
+                write_nvm_if_used(nvm_offset);
+            }
         }
+@NOTIFY@        result = 1;
     }
-@NOTIFY@    return 1;
+    return result;
 }
 @BASE@ get_@NAME@_min(void)
 {
-    return @READ@(g_reg_table_slave[MODBUS_IDX_@NAME@].min_value);
+    return g_mb_min_@POOL@[@SLOT@];
 }
 @BASE@ get_@NAME@_max(void)
 {
-    return @READ@(g_reg_table_slave[MODBUS_IDX_@NAME@].max_value);
+    return g_mb_max_@POOL@[@SLOT@];
 }
 @BASE@ get_@NAME@_default(uint16_t index)
 {
-    if (index >= @COUNT@U) { return (@BASE@)0; }
-    return ((const @BASE@ *)(g_reg_table_slave[MODBUS_IDX_@NAME@].default_value))[index];
+    @BASE@ result = (@BASE@)0;
+
+    if (index < @COUNT@U)
+    {
+        result = g_mb_default_@POOL@[@SLOT@ + index];
+    }
+    return result;
 }
 `;
 const ACCESS_STRING_H = String.raw `#define MODBUS_@NAME@_MAX_LENGTH  (@COUNT@U)
@@ -3995,39 +4729,39 @@ int set_@NAME@(const char *value);
 `;
 const ACCESS_STRING_C = String.raw `int get_@NAME@_copy(char *dst, uint16_t dst_size)
 {
-    const char *src = (const char *)(g_reg_table_slave[MODBUS_IDX_@NAME@].ram_ptr);
+    const char *src = &g_mb_ram_@POOL@[@SLOT@];
     const uint16_t len = modbus_string_field_length(src, @COUNT@U);
+    int result = 0;
 
-    if ((dst == (char *)0) || (dst_size <= len))
+    if ((dst != (void *)0) && (dst_size > len))
     {
-        return 0;
+        (void)memcpy(dst, src, len);
+        dst[len] = '\0';
+        result = 1;
     }
-
-    (void)memcpy(dst, src, len);
-    dst[len] = '\0';
-    return 1;
+    return result;
 }
 
 int set_@NAME@(const char *value)
 {
     char temp[@COUNT@];
-    char * const ram = (char *)(g_reg_table_slave[MODBUS_IDX_@NAME@].ram_ptr);
+    char * const ram = &g_mb_ram_@POOL@[@SLOT@];
     const uint16_t len = string_length_limited(value, @COUNT_PLUS_ONE@U);
+    int result = 0;
 
-    if (is_valid_string_value(value, @COUNT@U) == 0)
+    if (is_valid_string_value(value, @COUNT@U) != 0)
     {
-        return 0;
-    }
+        (void)memset(temp, 0, sizeof(temp));
+        (void)memcpy(temp, value, len);
 
-    (void)memset(temp, 0, sizeof(temp));
-    (void)memcpy(temp, value, len);
-
-    if (memcmp(ram, temp, sizeof(temp)) != 0)
-    {
-        (void)memcpy(ram, temp, sizeof(temp));
-        write_nvm_if_used(g_reg_table_slave[MODBUS_IDX_@NAME@].nvm_offset, ram, g_reg_table_slave[MODBUS_IDX_@NAME@].size);
+        if (is_same_string_field(ram, temp, sizeof(temp)) == 0)
+        {
+            (void)memcpy(ram, temp, sizeof(temp));
+            write_nvm_if_used(g_reg_table_slave[MODBUS_IDX_@NAME@].nvm_offset);
+        }
+@NOTIFY@        result = 1;
     }
-@NOTIFY@    return 1;
+    return result;
 }
 `;
 const C_ACCESS = {
@@ -4039,7 +4773,6 @@ const C_TYPES = {
 };
 const SCALAR_SUFFIX = { uint16_t: "uint16", uint32_t: "uint32", float: "float" };
 const indexMacro = (entry) => "MODBUS_IDX_" + entry.name;
-const tableEntry = (entry) => "g_reg_table_slave[" + indexMacro(entry) + "]";
 const isNumericEntry = (entry) => isOneOf(NUMERIC_TYPES, entry.type) && typeof entry.min === "number" &&
     typeof entry.max === "number" && typeof entry.default === "number";
 const hasGroup = (entry) => entry.type !== "reserved" && entry.groupValidate !== UNUSED;
@@ -4049,7 +4782,8 @@ function generatorEntries(project) {
     const lengths = new Map(lengthDefs.map(entry => [entry.name, entry.length]));
     const definitions = new Map(enums.map(definition => [definition.id, definition]));
     const bitsById = new Map(bitsetDefs.map(definition => [definition.id, definition]));
-    return registers.map(row => {
+    const used = { uint16_t: 0, uint32_t: 0, float: 0, string: 0, reserved: 0 };
+    return registers.map((row, index) => {
         const count = typeof row.length === "number" ? row.length : lengths.get(row.length);
         if (count === undefined)
             throw Error("配列長定義が見つかりません。" + row.name);
@@ -4058,6 +4792,12 @@ function generatorEntries(project) {
         if (!type)
             throw Error("Unknown register type: " + typeName);
         const bytes = TYPE_BYTES[type] * count;
+        const start = used[type];
+        if (type !== "reserved") {
+            used[type] += count;
+            if (used[type] > 65536)
+                throw Error("Storage index exceeds uint16_t: " + row.name);
+        }
         const array = isOneOf(NUMERIC_TYPES, type) && count > 1;
         let definition;
         let bitsetDefinition;
@@ -4083,7 +4823,7 @@ function generatorEntries(project) {
         }
         return { ...fields, ...values, type, address: row.address === UNUSED ? 0 : row.address, internal: row.address === UNUSED,
             definition, bitsetDefinition, groupValidate: row.groupValidate.toLowerCase(), count, bytes, array,
-            registerCount: bytes / 2,
+            registerCount: bytes / 2, start, slot: type === "reserved" ? "0U" : "MB_I" + index + "_" + row.name,
             enumType: C_TYPES[type] + (array ? "_ARRAY" : "") };
     });
 }
@@ -4103,64 +4843,119 @@ function stringInitializer(text, length) {
 function generateRegisterIndex(entries) {
     const definitions = [];
     entries.forEach((entry, index) => {
-        const macro = indexMacro(entry);
-        definitions.push(`#define ${macro}  (${index})`);
-        if (entry.type !== "reserved" && entry.count > 1) {
-            for (let i = 0; i < entry.count; i++)
-                definitions.push(`#define ${macro}_${i}  (${i})`);
-        }
+        if (entry.type === "reserved")
+            return;
+        definitions.push(`#define ${indexMacro(entry)}  (${index})`);
     });
     return ["#ifndef MODBUS_REG_IDX_SLAVE_H", "#define MODBUS_REG_IDX_SLAVE_H", "",
         "/* Modbus register index definitions */",
         ...definitions, "", "#endif", ""].join("\n");
 }
-function generateRegisterMap(project, entries) {
-    const lengthMacros = project.lengthDefs.map(({ name, length }) => `#define ${name} (${length}U)\n`).join("");
+const storageTypes = [...NUMERIC_TYPES, "string"];
+const storageSuffix = (type) => isOneOf(NUMERIC_TYPES, type) ? SCALAR_SUFFIX[type] : type;
+// The table stores an element index, shared by RAM and its immutable value arrays.
+function generateStorage(entries) {
+    const header = entries.filter(e => e.type !== "reserved").map(e => `#define ${e.slot} (${e.start}U)`);
+    const source = [];
+    const bytes = [], reset = [];
+    const capacity = new Map();
+    for (const type of storageTypes) {
+        const members = entries.filter(e => e.type === type);
+        if (!members.length)
+            continue;
+        const suffix = storageSuffix(type);
+        const size = members.reduce((sum, e) => sum + e.count, 0);
+        const fields = ["ram", "default", "min", "max"];
+        for (const field of fields) {
+            if (type === "string" && (field === "min" || field === "max"))
+                continue;
+            const cType = type === "string" ? "char" : type;
+            const declaration = `${field === "ram" ? "" : "const "}${cType} g_mb_${field}_${suffix}[${size}]`;
+            header.push(`extern ${declaration};`);
+            source.push(declaration + " = {");
+            for (const entry of members) {
+                const key = field === "ram" ? "default" : field;
+                const init = isNumericEntry(entry)
+                    ? Array(entry.count).fill(scalarLiteral(entry.type, entry[key])).join(", ")
+                    : stringInitializer(String(entry.default), entry.count).slice(1, -1);
+                source.push(`    ${init}, /* ${field === "ram" ? "" : field + "_"}${entry.name} */`);
+            }
+            source.push("};", "");
+        }
+        const labels = [C_TYPES[type]];
+        if (type !== "string")
+            labels.push(C_TYPES[type] + "_ARRAY");
+        for (const label of labels)
+            capacity.set(label, size);
+        const cases = labels.map(label => "        case " + label + ":");
+        const ram = `&g_mb_ram_${suffix}[entry->value_index]`;
+        bytes.push(...cases, `            data = (unsigned char *)${ram};`, "            break;");
+        reset.push(...cases, `            (void)memcpy(${ram}, &g_mb_default_${suffix}[entry->value_index], entry->size);`, "            break;");
+    }
+    // Only types used in this map need backing storage. A reserved range has no RAM.
+    for (const entry of entries) {
+        if (entry.type === "reserved")
+            continue;
+        const size = capacity.get(entry.enumType);
+        if (size === undefined || !storageTypes.some(type => type === entry.type) ||
+            entry.enumType !== C_TYPES[entry.type] + (entry.array ? "_ARRAY" : "") ||
+            !Number.isInteger(entry.start) || entry.start < 0 ||
+            !Number.isInteger(entry.count) || entry.count < 1 || entry.start + entry.count > size ||
+            entry.bytes !== entry.count * TYPE_BYTES[entry.type]) {
+            throw Error("Register storage or type dispatch missing: " + entry.name);
+        }
+    }
+    const dispatch = (body, note) => ["    switch (entry->type)", "    {", ...body,
+        "        default:", "            /* @no_action " + note + " */", "            break;", "    }"];
+    header.push("", "unsigned char *modbus_reg_bytes(const reg_table_entry_t *entry);");
+    source.push("unsigned char *modbus_reg_bytes(const reg_table_entry_t *entry)", "{", "    unsigned char *data = (void *)0;", "", ...dispatch(bytes, "Keep the null pointer for entries without storage."), "    return data;", "}");
+    return { header: header.join("\n"), source, reset: dispatch(reset, "Reserved entries have no storage.").join("\n") };
+}
+// Decoder and NVM validation also contain cases for types absent from a given project.
+function bindStorageBounds(template, entries) {
+    for (const type of NUMERIC_TYPES) {
+        const suffix = SCALAR_SUFFIX[type];
+        const present = entries.some(e => e.type === type);
+        // A missing unsigned type uses the fallback range [0, 0]. Only its upper bound can fail.
+        if (type !== "float") {
+            const optional = new RegExp("@if_" + suffix + "@(.*?)@end@(\\n?)", "g");
+            template = template.replace(optional, present ? "$1$2" : "");
+        }
+        for (const field of ["min", "max"]) {
+            const key = field + "_" + suffix;
+            template = template.replaceAll("@" + key + "@", present ? "g_mb_" + key + "[entry->value_index]" : "(" + type + ")0");
+        }
+    }
+    return template.replace("@READ_WORDS@", entries.some(e => e.type === "uint16_t")
+        ? READ_WORDS : "            result = -1;");
+}
+function generateRegisterMap(project, entries, storage = generateStorage(entries)) {
+    const hasStrings = entries.some(entry => entry.type === "string");
+    const referencedLengths = new Set(entries.map(entry => entry.length));
+    const lengthMacros = project.lengthDefs.filter(def => referencedLengths.has(def.name))
+        .map(({ name, length }) => `#define ${name} (${length}U)\n`).join("");
     const maxEntrySize = entries.reduce((maximum, entry) => entry.type !== "reserved" && entry.nvmOffset !== UNUSED ? Math.max(maximum, entry.bytes) : maximum, 0);
     const header = REGMAP_HEADER.replace("@NVM_SIZE@", String(project.config.nvmSize))
         .replace("@NVM_MAX_ENTRY_SIZE_BYTES@", String(maxEntrySize)).replace("@LENGTH_DEFS@", lengthMacros);
-    const declarations = [];
     const tableRows = [];
     for (const entry of entries) {
-        const { type, name, count } = entry;
+        const { type, count } = entry;
         const offset = entry.nvmOffset === UNUSED ? "NVM_OFFSET_UNUSED" : "0x" + hex(entry.nvmOffset, 4) + "U";
-        let size, ram, defaults, minimum = "(const void *)0", maximum = minimum;
-        if (type === "reserved") {
-            size = entry.bytes + "U";
-            ram = "(void *)0";
-            defaults = "(const void *)0";
-        }
-        else if (type === "string" && typeof entry.default === "string") {
-            size = "sizeof(char) * " + entry.length;
-            ram = name;
-            defaults = "default_" + name;
-            const init = stringInitializer(entry.default, count);
-            declarations.push(`static char ${name}[${count}] = ${init};`, `const char ${defaults}[${count}] = ${init};`);
-        }
-        else if (isNumericEntry(entry)) {
-            size = "sizeof(" + type + ")" + (entry.array ? " * " + entry.length : "");
-            ram = entry.array ? name : "&" + name;
-            defaults = "default_" + name;
-            minimum = "min_" + name;
-            maximum = "max_" + name;
-            const initArray = (value) => "{" + Array(count).fill(scalarLiteral(entry.type, value)).join(", ") + "}";
-            if (entry.array)
-                declarations.push(`static ${type} ${name}[${count}] = ${initArray(entry.default)};`);
-            else
-                declarations.push(`static ${type} ${name} = ${scalarLiteral(entry.type, entry.default)};`);
-            declarations.push(`const ${type} ${defaults}[${count}] = ${initArray(entry.default)};`, `const ${type} ${minimum}[${count}] = ${initArray(entry.min)};`, `const ${type} ${maximum}[${count}] = ${initArray(entry.max)};`);
-        }
-        else {
-            throw Error("生成用の値と型が一致しません。" + name);
-        }
-        tableRows.push("    {", ...[entry.address, offset, size, defaults, minimum, maximum, ram,
+        const length = typeof entry.length === "number" ? entry.length + "U" : entry.length;
+        const size = type === "reserved" ? entry.bytes + "U" :
+            type === "string" ? "sizeof(char) * " + length :
+                "sizeof(" + type + ")" + (entry.array ? " * " + length : "");
+        tableRows.push("    {", ...[entry.address, offset, size, entry.slot,
             entry.enumType, count, entry.internal ? "ACCESS_INTERNAL" : C_ACCESS[entry.access]].map(value => "        " + value + ","), "    },");
     }
     return {
         "modbus_reg_map_slave.h": header,
-        "modbus_reg_map_slave_internal.h": REGMAP_INTERNAL_HEADER,
-        "modbus_reg_map_slave.c": ['#include "modbus_reg_map_slave_internal.h"', "", ...declarations, "",
-            "const reg_table_entry_t g_reg_table_slave[] = {", ...tableRows, "};", "", REGMAP_FOOTER].join("\n")
+        "modbus_reg_map_slave_internal.h": REGMAP_INTERNAL_HEADER
+            .replace("@STORAGE@", storage.header).replace("@REG_TABLE_COUNT@", String(entries.length))
+            .replace("@STRING_LENGTH_DECL@", hasStrings ? STRING_LENGTH_DECL : ""),
+        "modbus_reg_map_slave.c": ['#include "modbus_reg_map_slave_internal.h"', "", ...storage.source, "",
+            "const reg_table_entry_t g_reg_table_slave[MODBUS_REG_TABLE_COUNT] = {", ...tableRows, "};", "",
+            REGMAP_FOOTER.replace("@STRING_LENGTH_IMPL@", hasStrings ? STRING_LENGTH_IMPL : "")].join("\n")
     };
 }
 function fillC(template, bindings) {
@@ -4173,27 +4968,27 @@ function fillC(template, bindings) {
 function accessBindings(entry) {
     const suffix = isOneOf(NUMERIC_TYPES, entry.type) ? SCALAR_SUFFIX[entry.type] : "";
     return { NAME: entry.name, BASE: entry.type, COUNT: entry.count, COUNT_PLUS_ONE: entry.count + 1,
-        READ: "read_" + suffix, SET: "reg_slave_set_" + suffix,
-        NOTIFY: entry.updateNotify ? `    modbus_reg_update_notify_internal_set(${indexMacro(entry)});\n` : "" };
+        SLOT: entry.slot, POOL: storageSuffix(entry.type), SET: "reg_slave_set_" + suffix,
+        NOTIFY: entry.updateNotify ? (entry.type === "string" || entry.array ? "    " : "") + `    modbus_reg_update_notify_internal_set(${indexMacro(entry)});\n` : "" };
 }
 const ENUM_INCLUDE = '#include "modbus_reg_enums_slave.h"';
 const ENUM_INTERNAL_INCLUDE = '#include "modbus_reg_enum_internal_slave.h"';
 function generateEnums(definitions, entries) {
-    if (!definitions.length)
-        return {};
     const assigned = entries.filter(entry => entry.definition);
+    if (!assigned.length)
+        return {};
+    const assignedIds = new Set(assigned.map(entry => entry.definition.id));
     const header = ["#ifndef MODBUS_REG_ENUMS_SLAVE_H", "#define MODBUS_REG_ENUMS_SLAVE_H", ""];
     const internal = ["#ifndef MODBUS_REG_ENUM_INTERNAL_SLAVE_H", "#define MODBUS_REG_ENUM_INTERNAL_SLAVE_H", "",
         "#include <stdint.h>", ENUM_INCLUDE, ""];
-    const source = [ENUM_INTERNAL_INCLUDE];
-    if (assigned.length)
-        source.push('#include "modbus_reg_idx_slave.h"');
-    source.push("");
+    const source = [ENUM_INTERNAL_INCLUDE, '#include "modbus_reg_idx_slave.h"', ""];
     for (const { id, members } of definitions) {
+        if (!assignedIds.has(id))
+            continue;
         const type = id + "_t";
         const constants = members.map((member, index) => "    " + enumMemberCName(id, member.id) + " = " + index);
         header.push("typedef enum", "{", constants.join(",\n"), "} " + type + ";", "");
-        internal.push(`int ${id}_from_register(uint16_t raw, ${type} *out_value);`, `int ${id}_to_register(${type} value, uint16_t *out_raw);`, "");
+        internal.push(`int ${enumConversionName(id, "from")}(uint16_t raw, ${type} *out_value);`, `int ${enumConversionName(id, "to")}(${type} value, uint16_t *out_raw);`, "");
         const table = "s_" + id + "_register_values";
         const values = members.map(member => member.value + "U");
         source.push(`static const uint16_t ${table}[${values.length}U] =
@@ -4201,52 +4996,54 @@ function generateEnums(definitions, entries) {
 ${values.map(value => "    " + value).join(",\n")}
 };
 
-int ${id}_from_register(uint16_t raw, ${type} *out_value)
+int ${enumConversionName(id, "from")}(uint16_t raw, ${type} *out_value)
 {
-    uint16_t index;
+    int result = 0;
 
-    if (out_value == (${type} *)0)
+    if (out_value != (void *)0)
     {
-        return 0;
-    }
-    for (index = 0U; index < ${values.length}U; ++index)
-    {
-        if (${table}[index] == raw)
+        uint16_t index = 0U;
+
+        while ((index < ${values.length}U) && (${table}[index] != raw))
+        {
+            ++index;
+        }
+        if (index < ${values.length}U)
         {
             *out_value = (${type})index;
-            return 1;
+            result = 1;
         }
     }
-    return 0;
+    return result;
 }
 
-int ${id}_to_register(${type} value, uint16_t *out_raw)
+int ${enumConversionName(id, "to")}(${type} value, uint16_t *out_raw)
 {
     unsigned long index;
+    int result = 0;
 
     index = (unsigned long)value;
-    if ((out_raw == (uint16_t *)0) || (index >= ${values.length}UL))
+    if ((out_raw != (void *)0) && (index < ${values.length}UL))
     {
-        return 0;
+        *out_raw = ${table}[index];
+        result = 1;
     }
-    *out_raw = ${table}[index];
-    return 1;
+    return result;
 }`, "");
     }
-    if (assigned.length) {
-        const check = "int modbus_reg_enum_wire_value_is_valid(uint16_t table_index, uint16_t raw)";
-        internal.push(check + ";", "");
-        source.push(check, "{", "    switch (table_index)", "    {");
-        for (const entry of assigned) {
-            const id = entry.definition.id;
-            source.push(`        case ${indexMacro(entry)}:
+    const check = "int modbus_reg_enum_wire_value_is_valid(uint16_t table_index, uint16_t raw)";
+    internal.push(check + ";", "");
+    source.push(check, "{", "    int result;", "", "    switch (table_index)", "    {");
+    for (const entry of assigned) {
+        const id = entry.definition.id;
+        source.push(`        case ${indexMacro(entry)}:
         {
             ${id}_t value;
-            return ${id}_from_register(raw, &value);
+            result = ${enumConversionName(id, "from")}(raw, &value);
+            break;
         }`);
-        }
-        source.push("        default:", "            return 1;", "    }", "}", "");
     }
+    source.push("        default:", "            result = 1;", "            break;", "    }", "    return result;", "}", "");
     header.push("#endif", "");
     internal.push("#endif", "");
     return { "modbus_reg_enums_slave.h": header.join("\n"),
@@ -4256,10 +5053,10 @@ function enumAccessSource(entry, definition) {
     const { name } = entry;
     const { id } = definition;
     const notify = entry.updateNotify ? `
-    modbus_reg_update_notify_internal_set(${indexMacro(entry)});` : "";
+            modbus_reg_update_notify_internal_set(${indexMacro(entry)});` : "";
     return `int get_${name}(${id}_t *out_value)
 {
-    return ${id}_from_register(read_uint16(${tableEntry(entry)}.ram_ptr),
+    return ${enumConversionName(id, "from")}(g_mb_ram_uint16[${entry.slot}],
                                  out_value);
 }
 
@@ -4267,16 +5064,16 @@ function enumAccessSource(entry, definition) {
 int set_${name}(${id}_t value)
 {
     uint16_t raw;
+    int result = 0;
 
-    if (${id}_to_register(value, &raw) == 0)
+    if (${enumConversionName(id, "to")}(value, &raw) != 0)
     {
-        return 0;
+        if (reg_slave_set_uint16(${indexMacro(entry)}, raw) != 0)
+        {${notify}
+            result = 1;
+        }
     }
-    if (reg_slave_set_uint16(${indexMacro(entry)}, raw) == 0)
-    {
-        return 0;
-    }${notify}
-    return 1;
+    return result;
 }
 `;
 }
@@ -4287,7 +5084,7 @@ function generateBitsetTypes(definitions) {
         "typedef enum", "{", "    MODBUS_BIT_OFF = 0,", "    MODBUS_BIT_ON = 1", "} modbus_bit_state_t;", ""];
     for (const definition of definitions) {
         for (const bit of definition.bits) {
-            header.push(`#define ${bitMaskName(definition, bit)} (1${definition.width === 32 ? "UL" : "U"} << ${bit.bit})`);
+            header.push(`#define ${bitMaskName(definition, bit)} (${definition.width === 32 ? "1UL" : "(uint16_t)1U"} << ${bit.bit})`);
         }
         header.push("", "typedef struct", "{", ...definition.bits.map(bit => `    modbus_bit_state_t ${bit.id};`), `} ${definition.id}_bits_t;`, "");
     }
@@ -4297,28 +5094,35 @@ function generateBitsetTypes(definitions) {
 function bitsetAccess(entry, definition) {
     const { name, type } = entry;
     const bitsType = definition.id + "_bits_t";
-    const raw = `read_${SCALAR_SUFFIX[type]}(${tableEntry(entry)}.ram_ptr)`;
-    const set = `reg_slave_set_${SCALAR_SUFFIX[type]}`;
-    const notify = entry.updateNotify ? `\n    modbus_reg_update_notify_internal_set(${indexMacro(entry)});` : "";
+    const full = definition.bits.length === definition.width;
+    const first = definition.bits[0];
+    const initial = full
+        ? `(${type})((bits.${first.id} == MODBUS_BIT_ON) ? ${bitMaskName(definition, first)} : ${definition.width === 32 ? "0UL" : "0U"})`
+        : `(${type})(get_${name}() & (${type})~(${definition.bits.map(bit => bitMaskName(definition, bit)).join(" | ")}))`;
+    const remaining = full ? definition.bits.slice(1) : definition.bits;
+    const { POOL: pool, SET: set } = accessBindings(entry);
+    const notify = entry.updateNotify ? `\n        modbus_reg_update_notify_internal_set(${indexMacro(entry)});` : "";
     const header = [`${type} get_${name}(void);`, `${type} get_${name}_default(void);`,
         `${bitsType} get_${name}_bits(void);`, `int set_${name}_bits(${bitsType} bits);`, `int clear_${name}_all(void);`];
     const source = [`${type} get_${name}(void)
 {
-    return ${raw};
+    return g_mb_ram_${pool}[${entry.slot}];
 }
 
 ${type} get_${name}_default(void)
 {
-    return *(const ${type} *)${tableEntry(entry)}.default_value;
+    return g_mb_default_${pool}[${entry.slot}];
 }
 
 static int apply_${name}_bits_raw(${type} raw)
 {
-    if (${set}(${indexMacro(entry)}, raw) == 0)
-    {
-        return 0;
-    }${notify}
-    return 1;
+    int result = 0;
+
+    if (${set}(${indexMacro(entry)}, raw) != 0)
+    {${notify}
+        result = 1;
+    }
+    return result;
 }
 
 ${bitsType} get_${name}_bits(void)
@@ -4327,24 +5131,26 @@ ${bitsType} get_${name}_bits(void)
     ${type} raw;
 
     raw = get_${name}();
-${definition.bits.map(bit => `    bits.${bit.id} = (raw & ${bitMaskName(definition, bit)}) != 0${definition.width === 32 ? "UL" : "U"} ? MODBUS_BIT_ON : MODBUS_BIT_OFF;`).join("\n")}
+${definition.bits.map(bit => `    bits.${bit.id} = ((raw & ${bitMaskName(definition, bit)}) != 0${definition.width === 32 ? "UL" : "U"}) ? MODBUS_BIT_ON : MODBUS_BIT_OFF;`).join("\n")}
     return bits;
 }
 
 int set_${name}_bits(${bitsType} bits)
 {
-    ${type} raw;
+    int result = 0;
 
-${definition.bits.map(bit => `    if ((bits.${bit.id} != MODBUS_BIT_OFF) && (bits.${bit.id} != MODBUS_BIT_ON))
+    if (${definition.bits.map(bit => `((bits.${bit.id} == MODBUS_BIT_OFF) || (bits.${bit.id} == MODBUS_BIT_ON))`).join(" &&\n        ")})
     {
-        return 0;
-    }`).join("\n")}
-    raw = (${type})(get_${name}() & (${type})~(${definition.bits.map(bit => bitMaskName(definition, bit)).join(" | ")}));
-${definition.bits.map(bit => `    if (bits.${bit.id} == MODBUS_BIT_ON)
-    {
-        raw = (${type})(raw | ${bitMaskName(definition, bit)});
-    }`).join("\n")}
-    return apply_${name}_bits_raw(raw);
+        ${type} raw;
+
+        raw = ${initial};
+${remaining.map(bit => `        if (bits.${bit.id} == MODBUS_BIT_ON)
+        {
+            raw = (${type})(raw | ${bitMaskName(definition, bit)});
+        }`).join("\n")}
+        result = apply_${name}_bits_raw(raw);
+    }
+    return result;
 }
 
 int clear_${name}_all(void)
@@ -4356,28 +5162,30 @@ int clear_${name}_all(void)
         header.push(`modbus_bit_state_t get_${name}_${bit.id}(void);`, `int set_${name}_${bit.id}(modbus_bit_state_t on);`);
         source.push(`modbus_bit_state_t get_${name}_${bit.id}(void)
 {
-    return (get_${name}() & ${mask}) != 0${definition.width === 32 ? "UL" : "U"} ? MODBUS_BIT_ON : MODBUS_BIT_OFF;
+    return ((get_${name}() & ${mask}) != 0${definition.width === 32 ? "UL" : "U"}) ? MODBUS_BIT_ON : MODBUS_BIT_OFF;
 }
 
 int set_${name}_${bit.id}(modbus_bit_state_t on)
 {
-    ${type} raw;
+    int result = 0;
 
-    if ((on != MODBUS_BIT_OFF) && (on != MODBUS_BIT_ON))
+    if ((on == MODBUS_BIT_OFF) || (on == MODBUS_BIT_ON))
     {
-        return 0;
+        ${type} raw;
+
+        raw = (${type})(get_${name}() & (${type})~${mask});
+        if (on == MODBUS_BIT_ON)
+        {
+            raw = (${type})(raw | ${mask});
+        }
+        result = apply_${name}_bits_raw(raw);
     }
-    raw = (${type})(get_${name}() & (${type})~${mask});
-    if (on == MODBUS_BIT_ON)
-    {
-        raw = (${type})(raw | ${mask});
-    }
-    return apply_${name}_bits_raw(raw);
+    return result;
 }`);
     }
     return { header: header.join("\n") + "\n", source: source.join("\n\n") + "\n" };
 }
-function generateAccess(entries) {
+function generateAccess(entries, owners) {
     const actual = entries.filter(entry => entry.type !== "reserved");
     const types = new Set(actual.map(entry => entry.type));
     const scalarTypes = new Set(actual.filter(entry => entry.count === 1).map(entry => entry.type));
@@ -4388,20 +5196,16 @@ function generateAccess(entries) {
     const source = [ACCESS_SOURCE_START];
     if (actual.some(entry => entry.definition))
         source.push(ENUM_INTERNAL_INCLUDE);
-    if (types.has("string"))
+    if (types.size)
         source.push("#include <string.h>");
     source.push(ACCESS_NVM_HELPER);
     if (types.has("string"))
         source.push(ACCESS_STRING_HELPERS);
-    if (types.has("uint16_t"))
-        source.push("static uint16_t read_uint16(const void *ptr) { return *((const uint16_t *)ptr); }");
-    if (types.has("uint32_t"))
-        source.push("static uint32_t read_uint32(const void *ptr) { return *((const uint32_t *)ptr); }");
-    if (types.has("float"))
-        source.push("static float    read_float (const void *ptr) { return *((const float    *)ptr); }", "");
     for (const type of NUMERIC_TYPES) {
         if (scalarTypes.has(type))
-            source.push(fillC(ACCESS_SCALAR_CORE, { BASE: type, SET: "reg_slave_set_" + SCALAR_SUFFIX[type] }));
+            source.push(fillC(ACCESS_SCALAR_CORE, {
+                BASE: type, POOL: SCALAR_SUFFIX[type], SET: "reg_slave_set_" + SCALAR_SUFFIX[type]
+            }));
     }
     source.push("/* Access function implementations */");
     for (const entry of actual) {
@@ -4433,6 +5237,13 @@ function generateAccess(entries) {
             header.push(fillC(declaration, bindings));
             source.push(fillC(masked ? body + ACCESS_MASK_C : body.slice(0, -1), bindings));
         }
+        // Capture the exact owner while emitting each block. Prefix matching would
+        // confuse registers such as "level" and "level_min".
+        if (owners) {
+            const owner = { register: entry.name, address: entry.internal ? null : entry.address };
+            for (const fn of header[header.length - 1].matchAll(/^\w+\s+(\w+)\s*\(/gm))
+                owners.set(fn[1], owner);
+        }
     }
     header.push("#endif");
     return { "modbus_reg_access_slave.h": header.join("\n") + "\n",
@@ -4445,16 +5256,17 @@ function generateNotifications(entries) {
 #define MODBUS_REG_UPDATE_NOTIFY_SLAVE_H
 
 #include <stdint.h>
-
-typedef enum
+`];
+    if (notified.length)
+        header.push(`typedef enum
 {
     MODBUS_REG_UPDATE_SOURCE_MASTER_WRITE = 1,
     MODBUS_REG_UPDATE_SOURCE_INTERNAL_SET = 2
 } modbus_reg_update_source_t;
-
-void modbus_reg_update_notify_master_write(uint16_t start_addr,
-                                           uint16_t num_regs);
-void modbus_reg_update_notify_internal_set(uint16_t table_index);`];
+`);
+    header.push("void modbus_reg_update_notify_master_write(uint16_t start_addr,", "                                           uint16_t num_regs);");
+    if (notified.length)
+        header.push("void modbus_reg_update_notify_internal_set(uint16_t table_index);");
     const source = [`#include "modbus_reg_idx_slave.h"
 #include "modbus_reg_update_notify_slave.h"
 
@@ -4467,7 +5279,8 @@ void modbus_reg_update_notify_master_write(uint16_t start_addr,
     if (masterNotified.length) {
         source.push("    const uint32_t end_addr = (uint32_t)start_addr + num_regs;", "");
         for (const entry of masterNotified) {
-            source.push(`    if (((uint32_t)start_addr <= ${entry.address}UL) &&
+            const startsBefore = entry.address === 0 ? "start_addr == 0U" : `(uint32_t)start_addr <= ${entry.address}UL`;
+            source.push(`    if ((${startsBefore}) &&
         (end_addr >= ${entry.address + entry.registerCount}UL))
     {
         modbus_user_${entry.name}_updated(
@@ -4478,28 +5291,23 @@ void modbus_reg_update_notify_master_write(uint16_t start_addr,
     else {
         source.push("    (void)start_addr;", "    (void)num_regs;");
     }
-    source.push("}", "", "void modbus_reg_update_notify_internal_set(uint16_t table_index)", "{");
+    source.push("}");
     if (notified.length) {
-        source.push("    switch (table_index)", "    {");
+        source.push("", "void modbus_reg_update_notify_internal_set(uint16_t table_index)", "{", "    switch (table_index)", "    {");
         for (const entry of notified) {
             source.push(`        case ${indexMacro(entry)}:
             modbus_user_${entry.name}_updated(
                 MODBUS_REG_UPDATE_SOURCE_INTERNAL_SET);
             break;`);
         }
-        source.push("        default:", "            break;", "    }");
+        source.push("        default:", "            /* @no_action No internal update notification configured. */", "            break;", "    }", "}");
     }
-    else {
-        source.push("    (void)table_index;");
-    }
-    source.push("}");
     header.push("", "#endif");
     return { "modbus_reg_update_notify_slave.c": source.join("\n"),
         "modbus_reg_update_notify_slave.h": header.join("\n") + "\n" };
 }
 function snapshotField(entry) {
-    return entry.type === "string" ? `    modbus_string_view_t ${entry.name};` :
-        `    const ${entry.type} *${entry.name};`;
+    return `    const unsigned char *${entry.name};`;
 }
 function validationValueField(entry) {
     const type = entry.definition ? entry.definition.id + "_t" : entry.type === "string" ? "char" : entry.type;
@@ -4516,21 +5324,22 @@ function generateWriteGuards(entries, groups) {
 typedef uint8_t MB_BOOL;
 typedef uint8_t modbus_write_result_t;
 
-#define MB_FALSE ((MB_BOOL)0U)
-#define MB_TRUE  ((MB_BOOL)1U)
+#define MB_FALSE ((MB_BOOL)0U)${busy.length || groups.size ? "\n#define MB_TRUE  ((MB_BOOL)1U)" : ""}
 
 #define MODBUS_WRITE_OK              ((modbus_write_result_t)0x00U)
 #define MODBUS_WRITE_ILLEGAL_ADDRESS ((modbus_write_result_t)0x02U)
 #define MODBUS_WRITE_ILLEGAL_VALUE   ((modbus_write_result_t)0x03U)
 #define MODBUS_WRITE_DEVICE_FAILURE  ((modbus_write_result_t)0x04U)
 #define MODBUS_WRITE_DEVICE_BUSY     ((modbus_write_result_t)0x06U)
-
-typedef struct
+`];
+    if (checked.some(entry => entry.type === "string")) {
+        header.push(`typedef struct
 {
     const char *data;
     uint16_t length;
 } modbus_string_view_t;
-`];
+`);
+    }
     header.push("/* Validation arguments own copies; valid only during the callback. */");
     for (const [group, groupEntries] of groups) {
         header.push("", "typedef struct", "{");
@@ -4568,11 +5377,18 @@ typedef struct
         header.push("/* No GROUP_VALIDATE callbacks. */");
     header.push("", "MB_BOOL modbus_write_guard_entry_is_busy(uint16_t reg_table_index);", "", "#endif", "");
     const source = ['#include "modbus_reg_write_guard_slave.h"', '#include "modbus_reg_idx_slave.h"', ""];
-    source.push("MB_BOOL modbus_write_guard_entry_is_busy(uint16_t reg_table_index)", "{", "    switch (reg_table_index)", "    {");
-    for (const entry of busy) {
-        source.push(`        case ${indexMacro(entry)}:`, `            return modbus_user_is_busy_${entry.name}();`);
+    source.push("MB_BOOL modbus_write_guard_entry_is_busy(uint16_t reg_table_index)", "{");
+    if (busy.length) {
+        source.push("    MB_BOOL result;", "", "    switch (reg_table_index)", "    {");
+        for (const entry of busy) {
+            source.push(`        case ${indexMacro(entry)}:`, `            result = modbus_user_is_busy_${entry.name}();`, "            break;");
+        }
+        source.push("        default:", "            result = MB_FALSE;", "            break;", "    }", "    return result;");
     }
-    source.push("        default:", "            return MB_FALSE;", "    }", "}", "");
+    else {
+        source.push("    (void)reg_table_index;", "    return MB_FALSE;");
+    }
+    source.push("}", "");
     return { "modbus_reg_write_guard_slave.h": header.join("\n"), "modbus_reg_write_guard_slave.c": source.join("\n") };
 }
 function generateParser(entries, groups) {
@@ -4587,17 +5403,21 @@ function generateParser(entries, groups) {
             ${id}_t current_value;
             ${id}_t new_value;
 
-            if (${id}_from_register(
-                    *((const uint16_t *)after_value), &new_value) == 0)
+            if (${enumConversionName(id, "from")}(
+                    load_write_u16(after_value), &new_value) == 0)
             {
-                return MODBUS_WRITE_ILLEGAL_VALUE;
+                result = MODBUS_WRITE_ILLEGAL_VALUE;
             }
-            if (${id}_from_register(
-                    *((const uint16_t *)entry->ram_ptr), &current_value) == 0)
+            else if (${enumConversionName(id, "from")}(
+                    load_write_u16(modbus_reg_bytes(entry)), &current_value) == 0)
             {
-                return MODBUS_WRITE_DEVICE_FAILURE;
+                result = MODBUS_WRITE_DEVICE_FAILURE;
             }
-            return modbus_user_write_check_${name}(current_value, new_value);
+            else
+            {
+                result = modbus_user_write_check_${name}(current_value, new_value);
+            }
+            break;
         }`);
         }
         else if (type === "string") {
@@ -4607,16 +5427,17 @@ function generateParser(entries, groups) {
             modbus_string_view_t current_value;
             modbus_string_view_t new_value;
 
-            (void)memcpy(current_data, entry->ram_ptr, sizeof(current_data));
-            (void)memcpy(new_data, after_value, sizeof(new_data));
+            (void)memcpy((unsigned char *)current_data, modbus_reg_bytes(entry), sizeof(current_data));
+            (void)memcpy((unsigned char *)new_data, after_value, sizeof(new_data));
             current_value.data = current_data;
             current_value.length = modbus_string_field_length(
                 current_value.data, entry->size);
             new_value.data = new_data;
             new_value.length = modbus_string_field_length(
                 new_value.data, entry->size);
-            return modbus_user_write_check_${name}(
+            result = modbus_user_write_check_${name}(
                 &current_value, &new_value);
+            break;
         }`);
         }
         else if (entry.array) {
@@ -4624,98 +5445,160 @@ function generateParser(entries, groups) {
             ${type} current_value[${entry.count}U];
             ${type} new_value[${entry.count}U];
 
-            (void)memcpy(current_value, entry->ram_ptr, sizeof(current_value));
-            (void)memcpy(new_value, after_value, sizeof(new_value));
-            return modbus_user_write_check_${name}(
+            (void)memcpy((unsigned char *)current_value, modbus_reg_bytes(entry), sizeof(current_value));
+            (void)memcpy((unsigned char *)new_value, after_value, sizeof(new_value));
+            result = modbus_user_write_check_${name}(
                 current_value, new_value, entry->length);
+            break;
         }`);
         }
         else {
-            checks.push(`            return modbus_user_write_check_${name}(
-                *((const ${type} *)entry->ram_ptr),
-                *((const ${type} *)after_value));`);
+            checks.push(`        {
+            ${type} current_value;
+            ${type} new_value;
+
+            (void)memcpy((unsigned char *)&current_value, modbus_reg_bytes(entry), sizeof(current_value));
+            (void)memcpy((unsigned char *)&new_value, after_value, sizeof(new_value));
+            result = modbus_user_write_check_${name}(current_value, new_value);
+            break;
+        }`);
         }
     }
     const init = [], pointers = [];
     const snapshots = entries.filter(hasGroup);
-    if (!snapshots.length)
-        init.push("    snapshot->unused = (const uint8_t *)0;");
     for (const entry of snapshots) {
-        const { name, type } = entry;
-        const ref = tableEntry(entry);
-        pointers.push(`        case ${indexMacro(entry)}:`);
-        if (type === "string") {
-            init.push(`    snapshot->${name}.data = (const char *)
-        ${ref}.ram_ptr;
-    snapshot->${name}.length = modbus_string_field_length(
-        snapshot->${name}.data,
-        ${ref}.size);`);
-            pointers.push(`            snapshot->${name}.data = (const char *)after_value;
-            snapshot->${name}.length =
-                modbus_string_field_length(
-                    snapshot->${name}.data,
-                    ${ref}.size);`);
-        }
-        else {
-            init.push(`    snapshot->${name} = (const ${type} *)${ref}.ram_ptr;`);
-            pointers.push(`            snapshot->${name} = (const ${type} *)after_value;`);
-        }
-        pointers.push("            break;");
+        const { name } = entry;
+        init.push(`    snapshot->${name} = (const unsigned char *)&g_mb_ram_${storageSuffix(entry.type)}[${entry.slot}];`);
+        pointers.push(`        case ${indexMacro(entry)}:`, `            snapshot->${name} = after_value;`, "            break;");
     }
-    const flags = [], members = [], validation = [];
+    const flags = [], clearFlags = [], members = [], validation = [];
+    if (!groups.size)
+        validation.push("    (void)plan;");
     for (const [group, groupEntries] of groups) {
-        flags.push(`    MB_BOOL group_${group}_affected = MB_FALSE;`);
-        const condition = groupEntries.map(entry => `table_index == ${indexMacro(entry)}`).join(" || ");
+        const flag = `group_${group}_affected`;
+        flags.push(`    MB_BOOL ${flag};`);
+        clearFlags.push(`    plan->${flag} = MB_FALSE;`);
+        const condition = groupEntries.map(entry => `(table_index == (uint16_t)${indexMacro(entry)})`).join(" || ");
         if (condition)
-            members.push(`        if (${condition})
-        {
-            group_${group}_affected = MB_TRUE;
-        }`);
-        validation.push(`    if (group_${group}_affected != MB_FALSE)`, "    {");
-        const after = `validation_copy.${group}`;
+            members.push(`            if (${condition})
+            {
+                plan->${flag} = MB_TRUE;
+            }`);
+        const affected = `plan->${flag} != MB_FALSE`;
+        validation.push(validation.length ? `    if ((result == 0) && (${affected}))` : `    if (${affected})`, "    {");
+        const after = "validation_copy";
+        validation.push(`        ${groupAfterType(group)} ${after};`, "");
+        let canFail = false;
         for (const { definition, name, array, type } of groupEntries) {
+            const source = `plan->snapshot.${name}`;
+            const dest = `${after}.${name}`;
+            const indent = canFail ? "            " : "        ";
+            if (canFail)
+                validation.push("        if (result == 0)", "        {");
             if (definition) {
-                validation.push(`        if (${definition.id}_from_register(
-                *snapshot.${name}, &${after}.${name}) == 0)
-        {
-            return MODBUS_EXC_SLAVE_DEVICE_FAILURE;
-        }`);
+                validation.push(`${indent}if (${enumConversionName(definition.id, "from")}(load_write_u16(${source}), &${dest}) == 0)
+${indent}{
+${indent}    result = (int)MODBUS_WRITE_DEVICE_FAILURE;
+${indent}}`);
             }
             else if (array || type === "string") {
-                validation.push(`        (void)memcpy(${after}.${name}, snapshot.${name}${type === "string" ? ".data" : ""}, sizeof(${after}.${name}));`);
+                validation.push(`${indent}(void)memcpy((unsigned char *)${dest}, ${source}, sizeof(${dest}));`);
             }
             else {
-                validation.push(`        ${after}.${name} = *snapshot.${name};`);
+                validation.push(`${indent}(void)memcpy((unsigned char *)&${dest}, ${source}, sizeof(${dest}));`);
             }
+            if (canFail)
+                validation.push("        }");
+            if (definition)
+                canFail = true;
         }
-        validation.push(`        user_result = normalize_user_write_result(
-            modbus_user_group_validate_${group}(&${after}));
-        if (user_result != MODBUS_WRITE_OK)
-        {
-            return (int)user_result;
-        }
-    }`);
+        if (canFail)
+            validation.push("        if (result == 0)", "        {");
+        const indent = canFail ? "            " : "        ";
+        validation.push(`${indent}result = (int)normalize_user_write_result(
+${indent}    modbus_user_group_validate_${group}(&${after}));`);
+        if (canFail)
+            validation.push("        }");
+        validation.push("    }");
     }
+    const fallback = withEnums ? [
+        "    if ((entry->type == REG_TYPE_UINT16) &&",
+        "        (modbus_reg_enum_wire_value_is_valid(table_index,",
+        "            load_write_u16(after_value)) == 0))",
+        "    {",
+        "        result = MODBUS_WRITE_ILLEGAL_VALUE;",
+        "    }"
+    ] : ["    /* @no_action No additional write check configured. */"];
+    const writeBody = ["    modbus_write_result_t result = MODBUS_WRITE_OK;", ""];
+    if (checks.length) {
+        writeBody.push("    switch (table_index)", "    {", ...checks, "        default:", ...fallback.map(line => "        " + line), "            break;", "    }");
+    }
+    else if (withEnums) {
+        writeBody.push(...fallback);
+    }
+    else {
+        // Keep the common write pipeline and its result contract when no hook is configured.
+        writeBody.push("    (void)table_index;", "    (void)entry;", "    (void)after_value;");
+    }
+    writeBody.push("    return result;");
     const blocks = {
-        "@SNAPSHOT_TYPE@": ["/* Internal pointers never cross the validation callback boundary. */", "typedef struct", "{",
-            ...(snapshots.length ? snapshots.map(snapshotField) : ["    const uint8_t *unused;"]), "} modbus_reg_snapshot_t;", ""],
-        "@GROUP_COPY_TYPE@": groups.size ? ["/* All group callbacks share storage for one isolated value copy. */", "typedef union", "{",
-            ...Array.from(groups.keys(), group => `    ${groupAfterType(group)} ${group};`), "} modbus_validation_copy_t;", ""] : [],
-        "@GROUP_COPY_VAR@": groups.size ? ["    modbus_validation_copy_t validation_copy;"] : [],
-        "@CHECKS@": checks, "@INITIALIZE@": init, "@SET_POINTER@": pointers,
-        "@GROUP_FLAGS@": flags, "@GROUP_MEMBERS@": members, "@GROUP_VALIDATE@": validation,
-        "@DEFAULT_CHECK@": withEnums ? [`            if ((entry->type == REG_TYPE_UINT16) &&
-                (modbus_reg_enum_wire_value_is_valid(table_index,
-                    *((const uint16_t *)after_value)) == 0))
-            {
-                return MODBUS_WRITE_ILLEGAL_VALUE;
-            }`] : []
+        "@SNAPSHOT_TYPE@": snapshots.length ? ["/* Internal pointers never cross the validation callback boundary. */",
+            "typedef struct", "{", ...snapshots.map(snapshotField), "} modbus_reg_snapshot_t;", ""] : [],
+        "@SNAPSHOT_HELPERS@": snapshots.length ? [PARSER_SNAPSHOT_HELPERS
+                .replace("@INITIALIZE@", () => init.join("\n")).replace("@SET_POINTER@", () => pointers.join("\n"))] : [],
+        "@SNAPSHOT_FIELD@": snapshots.length ? ["    modbus_reg_snapshot_t snapshot;"] : [],
+        "@SNAPSHOT_INIT@": snapshots.length ? ["    snapshot_initialize(&plan->snapshot);"] : [],
+        "@SNAPSHOT_SET@": snapshots.length ? ["            snapshot_set_after_pointer(&plan->snapshot, table_index, after_value);"] : [],
+        "@LOAD_ENUM@": withEnums ? [`/* The candidate may start at any byte offset. */
+static uint16_t load_write_u16(const unsigned char *source)
+{
+    uint16_t value;
+
+    (void)memcpy((unsigned char *)&value, source, sizeof(value));
+    return value;
+}
+`] : [],
+        "@WRITE_CHECK_BODY@": writeBody,
+        "@GROUP_FLAGS@": flags, "@GROUP_INIT@": clearFlags, "@GROUP_MEMBERS@": members, "@GROUP_VALIDATE@": validation
     };
-    const atomic = PARSER_ATOMIC.split("\n").flatMap(line => blocks[line] ?? [line]).join("\n");
+    const atomic = PARSER_ATOMIC.split("\n").flatMap(line => blocks[line] ?? [line]).join("\n")
+        .replace("@PLAN_QUALIFIER@", snapshots.length || members.length ? "" : "const ");
     return { "modbus_parser.h": PARSER_HEADER, "modbus_parser.c": PARSER_SOURCE
             .replace("@ENUM_INCLUDE@\n", withEnums ? ENUM_INTERNAL_INCLUDE + "\n" : "").replace("@ATOMIC@", () => atomic) };
 }
-function generateModbusFiles(validated) {
+// Scan the generator's ASCII C90 output as one set, including macros and file-local
+// names. This is a conservative spelling comparison, independent of C scopes.
+function generatedIdentifierStats(files) {
+    const names = new Set();
+    // Skip header paths, directives, comments, literals and preprocessing numbers.
+    const token = /^[ \t]*#[ \t]*(?:include[ \t]*<[^>\n]*>|[A-Za-z_]\w*)|\/\*[\s\S]*?\*\/|\/\/[^\n]*|L?"(?:\\.|[^"\\])*"|L?'(?:\\.|[^'\\])*'|\.?\d(?:[eEpP][+-]|[\w.])*|([A-Za-z_]\w*)/gm;
+    for (const source of Object.values(files)) {
+        for (const [, name] of source.replace(/\\\r?\n/g, "").matchAll(token)) {
+            if (name && !C_KEYWORDS.has(name))
+                names.add(name);
+        }
+    }
+    // A pair with the longest common prefix is adjacent in lexical order.
+    let longest = "", previous = "";
+    let required = 0;
+    let pair = [];
+    for (const name of [...names].sort()) {
+        if (name.length > longest.length)
+            longest = name;
+        if (previous) {
+            let common = 0;
+            while (common < previous.length && previous[common] === name[common])
+                common++;
+            if (common + 1 > required) {
+                required = common + 1;
+                pair = [previous, name];
+            }
+        }
+        previous = name;
+    }
+    return { maxLength: longest.length, longest, requiredPrefix: required, pair };
+}
+function generateModbusFiles(validated, owners) {
     const entries = generatorEntries(validated);
     const groups = new Map();
     for (const entry of entries.filter(hasGroup)) {
@@ -4725,18 +5608,23 @@ function generateModbusFiles(validated) {
         else
             groups.set(entry.groupValidate, [entry]);
     }
-    const { enums } = validated.documentValue;
+    const { enums, bitsetDefs } = validated.documentValue;
+    const assignedBits = new Set(entries.map(entry => entry.bitsetDefinition?.id));
+    const storage = generateStorage(entries);
     const files = {
-        ...generateNvm(validated.documentValue, entries),
+        ...generateNvm(validated.documentValue, entries, storage.reset),
         ...generateEnums(enums, entries),
-        ...generateBitsetTypes(validated.documentValue.bitsetDefs),
-        ...generateRegisterMap(validated.documentValue, entries),
+        ...generateBitsetTypes(bitsetDefs.filter(def => assignedBits.has(def.id))),
+        ...generateRegisterMap(validated.documentValue, entries, storage),
         "modbus_reg_idx_slave.h": generateRegisterIndex(entries),
-        ...generateAccess(entries),
+        ...generateAccess(entries, owners),
         ...generateNotifications(entries),
         ...generateWriteGuards(entries, groups),
         ...generateParser(entries, groups)
     };
+    for (const name of ["modbus_parser.c", "modbus_reg_nvm_slave.c"]) {
+        files[name] = bindStorageBounds(files[name], entries);
+    }
     for (const name of Object.keys(files)) {
         if (!files[name].endsWith("\n"))
             files[name] += "\n";
@@ -4745,156 +5633,145 @@ function generateModbusFiles(validated) {
 }
 const NVM_VALIDATION_SOURCE = String.raw `static uint8_t nvm_entry_is_valid(const reg_table_entry_t *entry)
 {
-    if (entry->nvm_offset == NVM_OFFSET_UNUSED) {
-        return 0u;
+    uint8_t valid = 0U;
+
+    if ((entry->nvm_offset != NVM_OFFSET_UNUSED) &&
+        (entry->type != REG_TYPE_RESERVED) &&
+        (entry->size != 0U) &&
+        (entry->nvm_offset < (uint16_t)NVM_TOTAL_SIZE) &&
+        (entry->size <= (uint16_t)((uint16_t)NVM_TOTAL_SIZE - entry->nvm_offset))) {
+        valid = 1U;
     }
-    if (entry->ram_ptr == (void *)0) {
-        return 0u;
-    }
-    if (entry->size == 0u) {
-        return 0u;
-    }
-    if (entry->nvm_offset >= (uint16_t)NVM_TOTAL_SIZE) {
-        return 0u;
-    }
-    if (entry->size > (uint16_t)((uint16_t)NVM_TOTAL_SIZE - entry->nvm_offset)) {
-        return 0u;
-    }
-    return 1u;
+    return valid;
 }
 
 static uint8_t validate_u16_data(const reg_table_entry_t *entry,
                                                     const uint8_t *data)
 {
-    uint16_t i;
-    uint16_t value;
-    uint16_t min_value;
-    uint16_t max_value;
+    uint8_t valid = 0U;
 
-    if ((entry->length == 0u) ||
-        (entry->size != (uint16_t)(entry->length * (uint16_t)sizeof(uint16_t))) ||
-        (entry->min_value == (const void *)0) ||
-        (entry->max_value == (const void *)0)) {
-        return 0u;
-    }
+    if ((entry->length != 0U) &&
+        (entry->size == (uint16_t)(entry->length * (uint16_t)sizeof(uint16_t)))) {
+        uint16_t i = 0U;
+@if_uint16@        uint16_t min_value;@end@
+        uint16_t max_value;
 
-    (void)memcpy(&min_value, entry->min_value, sizeof(min_value));
-    (void)memcpy(&max_value, entry->max_value, sizeof(max_value));
+@if_uint16@        min_value = @min_uint16@;@end@
+        max_value = @max_uint16@;
+        valid = 1U;
+        while ((valid != 0U) && (i < entry->length)) {
+            uint16_t value;
 
-    for (i = 0u; i < entry->length; i++) {
-        (void)memcpy(&value, &data[(uint16_t)(i * (uint16_t)sizeof(uint16_t))], sizeof(value));
-        if ((value < min_value) || (value > max_value)) {
-            return 0u;
+            (void)memcpy((unsigned char *)&value, &data[(uint16_t)(i * (uint16_t)sizeof(uint16_t))], sizeof(value));
+            if (@if_uint16@(value < min_value) || @end@(value > max_value)) {
+                valid = 0U;
+            }
+            ++i;
         }
     }
-
-    return 1u;
+    return valid;
 }
 
 static uint8_t validate_u32_data(const reg_table_entry_t *entry,
                                                     const uint8_t *data)
 {
-    uint16_t i;
-    uint32_t value;
-    uint32_t min_value;
-    uint32_t max_value;
+    uint8_t valid = 0U;
 
-    if ((entry->length == 0u) ||
-        (entry->size != (uint16_t)(entry->length * (uint16_t)sizeof(uint32_t))) ||
-        (entry->min_value == (const void *)0) ||
-        (entry->max_value == (const void *)0)) {
-        return 0u;
-    }
+    if ((entry->length != 0U) &&
+        (entry->size == (uint16_t)(entry->length * (uint16_t)sizeof(uint32_t)))) {
+        uint16_t i = 0U;
+@if_uint32@        uint32_t min_value;@end@
+        uint32_t max_value;
 
-    (void)memcpy(&min_value, entry->min_value, sizeof(min_value));
-    (void)memcpy(&max_value, entry->max_value, sizeof(max_value));
+@if_uint32@        min_value = @min_uint32@;@end@
+        max_value = @max_uint32@;
+        valid = 1U;
+        while ((valid != 0U) && (i < entry->length)) {
+            uint32_t value;
 
-    for (i = 0u; i < entry->length; i++) {
-        (void)memcpy(&value, &data[(uint16_t)(i * (uint16_t)sizeof(uint32_t))], sizeof(value));
-        if ((value < min_value) || (value > max_value)) {
-            return 0u;
+            (void)memcpy((unsigned char *)&value, &data[(uint16_t)(i * (uint16_t)sizeof(uint32_t))], sizeof(value));
+            if (@if_uint32@(value < min_value) || @end@(value > max_value)) {
+                valid = 0U;
+            }
+            ++i;
         }
     }
-
-    return 1u;
+    return valid;
 }
 
 static uint8_t validate_float_data(const reg_table_entry_t *entry,
                                                       const uint8_t *data)
 {
-    uint16_t i;
-    float value;
-    float min_value;
-    float max_value;
+    uint8_t valid = 0U;
 
-    if ((entry->length == 0u) ||
-        (entry->size != (uint16_t)(entry->length * (uint16_t)sizeof(float))) ||
-        (entry->min_value == (const void *)0) ||
-        (entry->max_value == (const void *)0)) {
-        return 0u;
-    }
+    if ((entry->length != 0U) &&
+        (entry->size == (uint16_t)(entry->length * (uint16_t)sizeof(float)))) {
+        uint16_t i = 0U;
+        float min_value;
+        float max_value;
 
-    (void)memcpy(&min_value, entry->min_value, sizeof(min_value));
-    (void)memcpy(&max_value, entry->max_value, sizeof(max_value));
+        min_value = @min_float@;
+        max_value = @max_float@;
+        valid = 1U;
+        while ((valid != 0U) && (i < entry->length)) {
+            float value;
 
-    for (i = 0u; i < entry->length; i++) {
-        (void)memcpy(&value, &data[(uint16_t)(i * (uint16_t)sizeof(float))], sizeof(value));
-        if (value != value) {
-            return 0u;
-        }
-        if ((value < min_value) || (value > max_value)) {
-            return 0u;
+            (void)memcpy((unsigned char *)&value, &data[(uint16_t)(i * (uint16_t)sizeof(float))], sizeof(value));
+            if ((value != value) || (value < min_value) || (value > max_value)) {
+                valid = 0U;
+            }
+            ++i;
         }
     }
-
-    return 1u;
+    return valid;
 }
 
 static uint8_t validate_string_data(const reg_table_entry_t *entry,
                                                        const uint8_t *data)
 {
-    if ((entry->size == 0u) ||
-        (entry->length != entry->size)) {
-        return 0u;
-    }
+    uint8_t valid = 0U;
 
-    return (modbus_string_field_is_valid((const char *)data,
-                                         entry->size) != 0)
-        ? 1u
-        : 0u;
+    if ((entry->size != 0U) && (entry->length == entry->size)) {
+        valid = (modbus_string_field_is_valid((const char *)data, entry->size) != 0) ? 1U : 0U;
+    }
+    return valid;
 }
 
 static uint8_t nvm_data_is_valid(const reg_table_entry_t *entry,
                                                     const uint8_t *data)
 {
-    if ((entry == (const reg_table_entry_t *)0) || (data == (const uint8_t *)0)) {
-        return 0u;
+    uint8_t valid = 0U;
+
+    if ((entry != (void *)0) && (data != (void *)0)) {
+        switch (entry->type) {
+        case REG_TYPE_UINT16:
+        case REG_TYPE_UINT16_ARRAY:
+            valid = validate_u16_data(entry, data);
+            break;
+
+        case REG_TYPE_UINT32:
+        case REG_TYPE_UINT32_ARRAY:
+            valid = validate_u32_data(entry, data);
+            break;
+
+        case REG_TYPE_FLOAT:
+        case REG_TYPE_FLOAT_ARRAY:
+            valid = validate_float_data(entry, data);
+            break;
+
+        case REG_TYPE_STRING:
+            valid = validate_string_data(entry, data);
+            break;
+
+        default:
+            /* @no_action Keep unsupported types invalid. */
+            break;
+        }
     }
-
-    switch (entry->type) {
-    case REG_TYPE_UINT16:
-    case REG_TYPE_UINT16_ARRAY:
-        return validate_u16_data(entry, data);
-
-    case REG_TYPE_UINT32:
-    case REG_TYPE_UINT32_ARRAY:
-        return validate_u32_data(entry, data);
-
-    case REG_TYPE_FLOAT:
-    case REG_TYPE_FLOAT_ARRAY:
-        return validate_float_data(entry, data);
-
-    case REG_TYPE_STRING:
-        return validate_string_data(entry, data);
-
-    default:
-        break;
-    }
-
-    return 0u;
+    return valid;
 }
 `;
-function generateNvm(project, entries) {
+function generateNvm(project, entries, reset) {
     const groups = project.resetGroupDefs ?? [];
     const header = `#ifndef MODBUS_REG_NVM_SLAVE_H
 #define MODBUS_REG_NVM_SLAVE_H
@@ -4915,14 +5792,16 @@ typedef enum {
     MODBUS_NVM_CAPTURE_UNCHANGED = 0,
     MODBUS_NVM_CAPTURE_CAPTURED,
     MODBUS_NVM_CAPTURE_INVALID_ARG,
-    MODBUS_NVM_CAPTURE_BUFFER_TOO_SMALL
+    MODBUS_NVM_CAPTURE_BUFFER_TOO_SMALL,
+    MODBUS_NVM_CAPTURE_STORAGE_ERROR
 } modbus_nvm_capture_result_t;
 
 typedef enum {
     MODBUS_NVM_RESTORE_OK = 0,
     MODBUS_NVM_RESTORE_REPAIRED,
     MODBUS_NVM_RESTORE_INVALID_ARG,
-    MODBUS_NVM_RESTORE_SIZE_MISMATCH
+    MODBUS_NVM_RESTORE_SIZE_MISMATCH,
+    MODBUS_NVM_RESTORE_STORAGE_ERROR
 } modbus_nvm_restore_result_t;
 
 /* Call these APIs in one execution context, outside compound RAM updates. */
@@ -4942,17 +5821,17 @@ modbus_nvm_restore_result_t modbus_reg_nvm_restore(
 `;
     const members = groups.map(group => entries.filter(entry => entry.resetGroups.includes(group.id)));
     const declarations = members.map((items, i) => items.length ?
-        `static const uint16_t s_reset_group_${i}[] = {\n${items.map(entry => "    " + indexMacro(entry) + ",").join("\n")}\n};\n` : "").join("\n");
+        `    static const uint16_t s_reset_group_${i}[] = {\n${items.map(entry => "        " + indexMacro(entry) + ",").join("\n")}\n    };\n` : "").join("\n");
     const cases = groups.map((group, i) => `    case MODBUS_RESET_GROUP_${group.id.toUpperCase()}:
-        indices = ${members[i].length ? "s_reset_group_" + i : "(const uint16_t *)0"};
+        indices = ${members[i].length ? "s_reset_group_" + i : "(void *)0"};
         count = ${members[i].length}U;
         break;`).join("\n");
     const withEnums = entries.some(entry => entry.definition);
     const enumValidation = withEnums ? `
-        if ((valid != 0U) && (entry->type == REG_TYPE_UINT16) && (entry->length == 1U)) {
-            (void)memcpy(&raw, data, sizeof(raw));
-            valid = (uint8_t)modbus_reg_enum_wire_value_is_valid(i, raw);
-        }` : "";
+            if ((valid != 0U) && (entry->type == REG_TYPE_UINT16) && (entry->length == 1U)) {
+                (void)memcpy((unsigned char *)&raw, data, sizeof(raw));
+                valid = (uint8_t)modbus_reg_enum_wire_value_is_valid(i, raw);
+            }` : "";
     const source = `#include "modbus_reg_nvm_slave.h"
 #include "modbus_reg_map_slave_internal.h"
 #include "modbus_reg_idx_slave.h"
@@ -4960,8 +5839,30 @@ ${withEnums ? ENUM_INTERNAL_INCLUDE + "\n" : ""}#include <string.h>
 
 static uint8_t s_nvm_dirty = 0U;
 
-${declarations}
 ${NVM_VALIDATION_SOURCE}
+static void reset_entry(const reg_table_entry_t *entry)
+{
+${reset}
+}
+
+/* The generated map and RAM locations are immutable during a transfer.
+ * Check the entire image before touching destination bytes or consuming dirty. */
+static uint8_t nvm_storage_is_ready(void)
+{
+    uint16_t i;
+    uint8_t ready = 1U;
+    const reg_table_entry_t *entry;
+
+    for (i = 0U; (i < g_reg_table_slave_size) && (ready != 0U); ++i) {
+        entry = &g_reg_table_slave[i];
+        if ((nvm_entry_is_valid(entry) != 0U) &&
+            (modbus_reg_bytes(entry) == (void *)0)) {
+            ready = 0U;
+        }
+    }
+    return ready;
+}
+
 void modbus_reg_nvm_mark_dirty(void)
 {
     s_nvm_dirty = 1U;
@@ -4970,98 +5871,274 @@ void modbus_reg_nvm_mark_dirty(void)
 void modbus_reg_load_defaults(void)
 {
     uint16_t i;
-    const reg_table_entry_t *entry;
 
     for (i = 0U; i < g_reg_table_slave_size; ++i) {
-        entry = &g_reg_table_slave[i];
-        if ((entry->ram_ptr != (void *)0) && (entry->default_value != (const void *)0)) {
-            (void)memcpy(entry->ram_ptr, entry->default_value, entry->size);
-        }
+        reset_entry(&g_reg_table_slave[i]);
     }
 }
 
 modbus_reset_result_t modbus_reg_reset_defaults(modbus_reset_group_t group)
 {
-    const uint16_t *indices;
+${groups.length ? `${declarations}    const uint16_t *indices;
     uint16_t count;
-    uint16_t i;
-    const reg_table_entry_t *entry;
+    modbus_reset_result_t result = MODBUS_RESET_OK;
 
     switch (group) {
 ${cases}
     default:
-        return MODBUS_RESET_INVALID_GROUP;
+        result = MODBUS_RESET_INVALID_GROUP;
+        break;
     }
-    for (i = 0U; i < count; ++i) {
-        entry = &g_reg_table_slave[indices[i]];
-        (void)memcpy(entry->ram_ptr, entry->default_value, entry->size);
+    if (result == MODBUS_RESET_OK) {
+        uint16_t i;
+
+        for (i = 0U; i < count; ++i) {
+            const reg_table_entry_t *entry = &g_reg_table_slave[indices[i]];
+            reset_entry(entry);
+        }
+        modbus_reg_nvm_mark_dirty();
     }
-    modbus_reg_nvm_mark_dirty();
-    return MODBUS_RESET_OK;
+    return result;` : `    (void)group;
+    return MODBUS_RESET_INVALID_GROUP;`}
 }
 
 modbus_nvm_capture_result_t modbus_reg_nvm_capture_if_changed(
     uint8_t *dst, uint16_t capacity)
 {
-    uint16_t i;
-    const reg_table_entry_t *entry;
+    modbus_nvm_capture_result_t result;
 
-    if (dst == (uint8_t *)0) {
-        return MODBUS_NVM_CAPTURE_INVALID_ARG;
-    }
-    if (capacity < (uint16_t)NVM_TOTAL_SIZE) {
-        return MODBUS_NVM_CAPTURE_BUFFER_TOO_SMALL;
-    }
-    if (s_nvm_dirty == 0U) {
-        return MODBUS_NVM_CAPTURE_UNCHANGED;
-    }
-    (void)memset(dst, 0xFF, (uint16_t)NVM_TOTAL_SIZE);
-    for (i = 0U; i < g_reg_table_slave_size; ++i) {
-        entry = &g_reg_table_slave[i];
-        if (nvm_entry_is_valid(entry) != 0U) {
-            (void)memcpy(&dst[entry->nvm_offset], entry->ram_ptr, entry->size);
+    if (dst == (void *)0) {
+        result = MODBUS_NVM_CAPTURE_INVALID_ARG;
+    } else if (capacity < (uint16_t)NVM_TOTAL_SIZE) {
+        result = MODBUS_NVM_CAPTURE_BUFFER_TOO_SMALL;
+    } else if (s_nvm_dirty == 0U) {
+        result = MODBUS_NVM_CAPTURE_UNCHANGED;
+    } else if (nvm_storage_is_ready() == 0U) {
+        result = MODBUS_NVM_CAPTURE_STORAGE_ERROR;
+    } else {
+        uint16_t i;
+        const reg_table_entry_t *entry;
+
+        (void)memset(dst, 0xFF, (uint16_t)NVM_TOTAL_SIZE);
+        for (i = 0U; i < g_reg_table_slave_size; ++i) {
+            entry = &g_reg_table_slave[i];
+            if (nvm_entry_is_valid(entry) != 0U) {
+                (void)memcpy(&dst[entry->nvm_offset], modbus_reg_bytes(entry), entry->size);
+            }
         }
+        s_nvm_dirty = 0U;
+        result = MODBUS_NVM_CAPTURE_CAPTURED;
     }
-    s_nvm_dirty = 0U;
-    return MODBUS_NVM_CAPTURE_CAPTURED;
+    return result;
 }
 
 modbus_nvm_restore_result_t modbus_reg_nvm_restore(
     const uint8_t *src, uint16_t size)
 {
-    uint16_t i;
-${withEnums ? "    uint16_t raw;\n" : ""}    uint8_t repaired = 0U;
-    uint8_t valid;
-    const reg_table_entry_t *entry;
-    const uint8_t *data;
+    modbus_nvm_restore_result_t result;
 
-    if (src == (const uint8_t *)0) {
-        return MODBUS_NVM_RESTORE_INVALID_ARG;
-    }
-    if (size != (uint16_t)NVM_TOTAL_SIZE) {
-        return MODBUS_NVM_RESTORE_SIZE_MISMATCH;
-    }
-    for (i = 0U; i < g_reg_table_slave_size; ++i) {
-        entry = &g_reg_table_slave[i];
-        if (nvm_entry_is_valid(entry) == 0U) {
-            continue;
+    if (src == (void *)0) {
+        result = MODBUS_NVM_RESTORE_INVALID_ARG;
+    } else if (size != (uint16_t)NVM_TOTAL_SIZE) {
+        result = MODBUS_NVM_RESTORE_SIZE_MISMATCH;
+    } else if (nvm_storage_is_ready() == 0U) {
+        result = MODBUS_NVM_RESTORE_STORAGE_ERROR;
+    } else {
+        uint16_t i;
+${withEnums ? "        uint16_t raw;\n" : ""}        uint8_t repaired = 0U;
+        uint8_t valid;
+        const reg_table_entry_t *entry;
+        const uint8_t *data;
+
+        for (i = 0U; i < g_reg_table_slave_size; ++i) {
+            entry = &g_reg_table_slave[i];
+            if (nvm_entry_is_valid(entry) == 0U) {
+                continue;
+            }
+            data = &src[entry->nvm_offset];
+            valid = nvm_data_is_valid(entry, data);${enumValidation}
+            if (valid != 0U) {
+                (void)memcpy(modbus_reg_bytes(entry), data, entry->size);
+            } else {
+                reset_entry(entry);
+                repaired = 1U;
+            }
         }
-        data = &src[entry->nvm_offset];
-        valid = nvm_data_is_valid(entry, data);${enumValidation}
-        if (valid != 0U) {
-            (void)memcpy(entry->ram_ptr, data, entry->size);
-        } else {
-            (void)memcpy(entry->ram_ptr, entry->default_value, entry->size);
-            repaired = 1U;
-        }
+        s_nvm_dirty = repaired;
+        result = (repaired != 0U) ? MODBUS_NVM_RESTORE_REPAIRED : MODBUS_NVM_RESTORE_OK;
     }
-    s_nvm_dirty = repaired;
-    return repaired != 0U ? MODBUS_NVM_RESTORE_REPAIRED : MODBUS_NVM_RESTORE_OK;
+    return result;
 }
 `;
     return { "modbus_reg_nvm_slave.h": header, "modbus_reg_nvm_slave.c": source };
 }
-const editorTabs = ["register", "enum", "bitset", "length", "group-validation", "reset-group", "readme"];
+// The ZIP and folder writer consume the same immutable snapshot of the preview.
+const DECISIONS_JSON = "modbus_design_decisions.json";
+const MANIFEST_JSON = "modbus_manifest.json";
+function outputJson(data) {
+    return JSON.stringify(data, null, 2) + "\n";
+}
+async function outputDigest(data) {
+    const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    return { bytes: bytes.byteLength, sha256: Array.from(hash, b => b.toString(16).padStart(2, "0")).join("") };
+}
+// Match declarations in our generated headers only. Keep integration hooks and
+// internal helpers separate from the API facts used for Rule 8.7.
+function outputFacts(files, owners) {
+    const public_apis = [], public_macros = [], integration_hooks = [];
+    const headers = {
+        "modbus_reg_access_slave.h": "register",
+        "modbus_reg_nvm_slave.h": "nvm",
+        "modbus_parser.h": "parser",
+        "modbus_reg_map_slave.h": "map",
+        "modbus_reg_bits_slave.h": "bits",
+        "modbus_reg_enums_slave.h": "enums",
+        "modbus_reg_write_guard_slave.h": "guard",
+        "modbus_reg_update_notify_slave.h": "notification"
+    };
+    for (const [header, area] of Object.entries(headers)) {
+        const lines = (files[header] ?? "").split("\n");
+        for (const [i, line] of lines.entries()) {
+            const where = { header, line: i + 1 };
+            const fn = /^(?:extern\s+)?\w+\s+(\w+)\s*\(/.exec(line)?.[1];
+            if (fn) {
+                if (fn.startsWith("modbus_user_") || fn === "ModbusPort_RequestSend") {
+                    integration_hooks.push({ name: fn, ...where });
+                }
+                else if (area === "register" || area === "nvm" || area === "parser") {
+                    if (area === "register" && !owners.has(fn))
+                        throw Error("アクセサの対応を確認できません。 " + fn);
+                    public_apis.push({ name: fn, ...where, area, function_role: "public_api", ...owners.get(fn) });
+                }
+            }
+            const macro = /^#define\s+(\w+)\s+(.+)$/.exec(line);
+            if (!macro)
+                continue;
+            const [, name, expression] = macro;
+            const size = area === "register" && /^MODBUS_(\w+)_(MAX_LENGTH|BUFFER_SIZE)$/.exec(name);
+            const owner = size ? owners.get("get_" + size[1] + "_copy") : undefined;
+            const category = owner || name === "NVM_MAX_ENTRY_SIZE_BYTES" ? "public_size" :
+                area === "guard" && name === "MB_TRUE" ? "busy_callback_constant" : "other";
+            public_macros.push({ name, ...where, expression, macro_type: category, ...owner });
+        }
+    }
+    return { public_apis, public_macros, integration_hooks };
+}
+async function makeOutputPackage(validated, catalog) {
+    const owners = new Map();
+    const code = generateModbusFiles(validated, owners);
+    const identifiers = generatedIdentifierStats(code);
+    const decisions = JSON.parse(catalog);
+    if (decisions.schema_version !== 1 || !Array.isArray(decisions.rules) || !decisions.rules.length) {
+        throw Error("設計判断のJSONを確認してください。");
+    }
+    const files = { ...code, [DECISIONS_JSON]: outputJson(decisions) };
+    const index = {};
+    for (const [name, text] of Object.entries(files))
+        index[name] = await outputDigest(text);
+    const definition = validated.documentValue;
+    const body = {
+        schema_version: 1, generator: "modbus-slave-regmap-generator",
+        definition_sha256: (await outputDigest(outputJson(definition))).sha256,
+        register_count: definition.registers.length, files: index, identifiers,
+        ...outputFacts(code, owners)
+    };
+    // The digest covers the UTF-8 JSON body before this field is appended.
+    const body_sha256 = (await outputDigest(outputJson(body))).sha256;
+    files[MANIFEST_JSON] = outputJson({ ...body, body_sha256 });
+    return { files, identifiers };
+}
+async function previousOutputIndex(data) {
+    try {
+        const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data);
+        const manifest = JSON.parse(text);
+        const { body_sha256, ...body } = manifest;
+        if (manifest.generator === "modbus-slave-regmap-generator" && manifest.schema_version === 1 &&
+            outputJson(manifest) === text && (await outputDigest(outputJson(body))).sha256 === body_sha256 &&
+            typeof manifest.files?.[DECISIONS_JSON]?.sha256 === "string")
+            return manifest.files;
+    }
+    catch { /* Fail closed before opening a writer. */ }
+    throw Error(MANIFEST_JSON + " が変更されているか、形式が異なります。別の出力先を選んでください。");
+}
+async function readOutput(dir, name) {
+    try {
+        const file = await dir.getFileHandle(name);
+        return await (await file.getFile()).arrayBuffer();
+    }
+    catch (error) {
+        if (error.name === "NotFoundError")
+            return null;
+        throw error;
+    }
+}
+async function outputHash(dir, name) {
+    const data = await readOutput(dir, name);
+    return data === null ? null : (await outputDigest(data)).sha256;
+}
+async function writeOutputFolder(dir, files) {
+    const names = Object.keys(files).filter(name => name !== MANIFEST_JSON);
+    if (!files[MANIFEST_JSON] || !files[DECISIONS_JSON] ||
+        !names.every(name => name === DECISIONS_JSON || /^modbus_\w+\.[ch]$/.test(name))) {
+        throw Error("出力対象のファイル名を確認してください。");
+    }
+    const manifest = await readOutput(dir, MANIFEST_JSON);
+    const previous = manifest ? await previousOutputIndex(manifest) : null;
+    const obsolete = Object.keys(previous ?? {}).filter(name => !names.includes(name));
+    const changes = [];
+    const conflicts = [];
+    // Only current generator-owned names are opened, never names from disk.
+    for (const name of names) {
+        const before = await outputHash(dir, name);
+        const after = (await outputDigest(files[name])).sha256;
+        if (before === after)
+            continue;
+        const expected = previous?.[name]?.sha256 ?? null;
+        if (before !== expected)
+            conflicts.push(name);
+        else
+            changes.push({ name, before, after });
+    }
+    if (conflicts.length) {
+        throw Error("変更または削除を検出したため、出力を中止しました。差分を確認してください。 " + conflicts.join("、"));
+    }
+    const before = manifest ? (await outputDigest(manifest)).sha256 : null;
+    const after = (await outputDigest(files[MANIFEST_JSON])).sha256;
+    if (before !== after)
+        changes.push({ name: MANIFEST_JSON, before, after });
+    let written = 0;
+    for (const item of changes) {
+        try {
+            if (await outputHash(dir, item.name) !== item.before)
+                throw Error("確認後にファイルが変更されました。");
+            const file = await dir.getFileHandle(item.name, { create: item.before === null });
+            const stream = await file.createWritable({ mode: "exclusive" });
+            try {
+                const current = await file.getFile();
+                if (item.before === null ? current.size !== 0 : (await outputDigest(await current.arrayBuffer())).sha256 !== item.before) {
+                    throw Error("書き込み直前にファイルが変更されました。");
+                }
+                await stream.write(files[item.name]);
+                await stream.close();
+            }
+            catch (error) {
+                await stream.abort().catch(() => { });
+                throw error;
+            }
+            if (await outputHash(dir, item.name) !== item.after)
+                throw Error("保存後の照合が一致しません。");
+            written++;
+        }
+        catch (error) {
+            throw Error(item.name + " で出力を中断しました。照合済み " + written + " 件。出力先を確認してください。 " +
+                (error instanceof Error ? error.message : String(error)));
+        }
+    }
+    const created = changes.filter(item => item.before === null).length;
+    return { written, created, updated: written - created, unchanged: names.length + 1 - written, obsolete };
+}
+const editorTabs = ["register", "enum", "bitset", "length", "group-validation", "reset-group", "readme", "decisions"];
 function showEditorTab(active) {
     for (const name of editorTabs) {
         const tab = $(name + "-tab");
@@ -6326,19 +7403,137 @@ $("save-json").addEventListener("click", () => {
     download(filename, JSON.stringify(validated.documentValue, null, 2) + "\n", "application/json");
     message("JSONのエクスポートを開始しました。");
 });
-$("open-code").addEventListener("click", () => {
+const pickOutput = window.showDirectoryPicker;
+const selectFolder = $("choose-output", HTMLButtonElement);
+const saveFolder = $("save-folder", HTMLButtonElement);
+const saveZip = $("save-zip", HTMLButtonElement);
+const closeCode = $("close-code", HTMLButtonElement);
+let outputDirectory;
+let preparingOutput = false;
+let writingOutput = false;
+// A local HTML copy must not inherit a different project's destination.
+// IndexedDB stores only the browser handle. Permission is requested on click.
+function folderPreference(handle) {
+    return new Promise((resolve, reject) => {
+        const request = indexedDB.open("modbus-editor-output", 1);
+        request.onupgradeneeded = () => request.result.createObjectStore("folders");
+        request.onerror = () => reject(request.error);
+        request.onblocked = () => reject(Error("保存先の履歴を開けません。"));
+        request.onsuccess = () => {
+            const db = request.result;
+            const tx = db.transaction("folders", handle ? "readwrite" : "readonly");
+            const store = tx.objectStore("folders");
+            const key = location.href.split(/[?#]/)[0];
+            const read = handle ? undefined : store.get(key);
+            if (handle)
+                store.put(handle, key);
+            tx.oncomplete = () => resolve(handle ?? read?.result);
+            tx.onabort = () => reject(tx.error);
+            db.close();
+        };
+    });
+}
+function updateOutputControls() {
+    const busy = preparingOutput || writingOutput;
+    closeCode.disabled = busy;
+    selectFolder.disabled = busy || !pickOutput;
+    saveFolder.disabled = busy || !outputDirectory || !pickOutput || !codeFiles[MANIFEST_JSON];
+    saveZip.disabled = busy || !codeFiles[MANIFEST_JSON];
+    $("output-folder").textContent = !pickOutput ? "このブラウザではZIP保存をご利用ください。" :
+        outputDirectory ? outputDirectory.name : "未選択";
+}
+function outputMessage(text, error = false) {
+    const status = $("output-message");
+    status.textContent = text;
+    status.dataset.error = String(error);
+}
+codeDialog.addEventListener("cancel", event => {
+    if (preparingOutput || writingOutput)
+        event.preventDefault();
+});
+$("open-code").addEventListener("click", async () => {
     const validated = validatedForExport();
-    if (!validated)
+    if (!validated || preparingOutput || writingOutput)
         return;
-    codeFiles = generateModbusFiles(validated);
-    codeSelection.replaceChildren(...Object.keys(codeFiles).map(filename => new Option(filename, filename)));
-    showCode();
+    preparingOutput = true;
+    codeFiles = {};
+    codeSelection.replaceChildren();
+    $("identifier-stats").hidden = true;
+    $("code").textContent = "";
+    updateOutputControls();
+    outputMessage("出力ファイルを準備しています。");
     codeDialog.showModal();
+    try {
+        const batch = await makeOutputPackage(validated, $("modbus-design-decisions").textContent ?? "");
+        codeFiles = batch.files;
+        const stats = batch.identifiers;
+        $("identifier-max").textContent = String(stats.maxLength);
+        $("identifier-prefix").textContent = String(stats.requiredPrefix);
+        $("identifier-longest").textContent = stats.longest;
+        $("identifier-first").textContent = stats.pair[0];
+        $("identifier-second").textContent = stats.pair[1];
+        $("identifier-stats").hidden = false;
+        codeSelection.replaceChildren(...Object.keys(codeFiles).map(filename => new Option(filename, filename)));
+        showCode();
+        outputMessage("");
+        if (pickOutput && !outputDirectory)
+            outputDirectory = await folderPreference().catch(() => undefined);
+    }
+    catch (error) {
+        outputMessage("一括生成に失敗しました。 " + String(error), true);
+    }
+    finally {
+        preparingOutput = false;
+        updateOutputControls();
+    }
 });
 codeSelection.addEventListener("change", showCode);
-$("save-zip").addEventListener("click", () => {
+selectFolder.addEventListener("click", async () => {
+    if (!pickOutput || writingOutput)
+        return;
+    writingOutput = true;
+    updateOutputControls();
+    try {
+        outputDirectory = await pickOutput.call(window, { id: "modbus-slave-output", mode: "readwrite", ...(outputDirectory ? { startIn: outputDirectory } : {}) });
+        outputMessage("出力先を選択しました。");
+        await folderPreference(outputDirectory).catch(() => outputMessage("出力先はこのタブでのみ保持します。"));
+    }
+    catch (error) {
+        if (error.name !== "AbortError")
+            outputMessage("フォルダーを選択できません。 " + String(error), true);
+    }
+    finally {
+        writingOutput = false;
+        updateOutputControls();
+    }
+});
+saveFolder.addEventListener("click", async () => {
+    const dir = outputDirectory;
+    if (!dir || saveFolder.disabled)
+        return;
+    writingOutput = true;
+    updateOutputControls();
+    outputMessage("出力先のファイルを照合しています。");
+    try {
+        if (dir.requestPermission && await dir.requestPermission({ mode: "readwrite" }) !== "granted") {
+            throw Error("書き込みが許可されていません。出力先を選び直してください。");
+        }
+        const write = () => writeOutputFolder(dir, codeFiles);
+        const result = navigator.locks ? await navigator.locks.request("modbus-slave-output", write) : await write();
+        outputMessage("出力完了　新規 " + result.created + " 件　更新 " + result.updated + " 件　変更なし " + result.unchanged + " 件" +
+            (result.obsolete.length ? "　前回のみのファイルは削除していません。 " + result.obsolete.join("、") : ""));
+    }
+    catch (error) {
+        outputMessage(error instanceof Error ? error.message : String(error), true);
+    }
+    finally {
+        writingOutput = false;
+        updateOutputControls();
+    }
+});
+saveZip.addEventListener("click", () => {
     download(CODE_ZIP, zipFiles(codeFiles), "application/zip");
-    message("C/HのZIPダウンロードを開始しました。");
+    outputMessage("ZIPのダウンロードを開始しました。");
 });
 $("validation-button").addEventListener("click", () => showIssues());
 for (const field of ["nvmSize"]) {
@@ -6764,6 +7959,209 @@ registerScroll.addEventListener("click", event => {
     event.preventDefault();
     event.stopImmediatePropagation();
 }, { capture: true });
+// Pass the full unfiltered display strings, including rows on other pages.
+window.TechnicalTable = (() => {
+  const models = new WeakMap();
+  function prepare(table, rules, rows) {
+    const heads = [...table.tHead.rows[0].cells];
+    const cols = heads.map(h => h.dataset.columnType);
+    for (const row of table.tBodies[0].rows) {
+      [...row.cells].forEach((td,i) => {
+        const type = cols[i], state = rules.states[td.dataset.state || 'value'];
+        td.dataset.columnType = type;
+        if (state?.tone) td.dataset.tone = state.tone;
+        if (rules.columns[type]?.mono && !state?.tone)
+          td.dataset.uiRole = type==='identifier'?'id':'number';
+      });
+    }
+    const model = {rows, widths:null};
+    models.set(table,model);
+    function fit() {
+      if(models.get(table)!==model) return;
+      const ctx = document.createElement('canvas').getContext('2d');
+      const widths = heads.map((h,i) => {
+        const cells = Array.from(table.tBodies[0].rows,r=>r.cells[i]).filter(Boolean);
+        const sample = cells.find(c=>!c.dataset.tone);
+        const body = getComputedStyle(table), hd=getComputedStyle(h);
+        const measure = (font,text) => {
+          ctx.font=font.fontWeight+' '+font.fontSize+' '+font.fontFamily;
+          return ctx.measureText(text).width;
+        };
+        const font=sample? getComputedStyle(sample):{
+          fontSize:body.fontSize, fontWeight:body.fontWeight,
+          fontFamily: rules.columns[cols[i]]?.mono?body.getPropertyValue('--font-mono'):body.fontFamily
+        };
+        const values=new Set(rows.map(r=>String(r[i])));
+        let left=0,right=0,max=0;
+        for(const v of values){
+          if(cols[i]==='decimal' && new RegExp(rules.patterns.decimal).test(v)){
+            const j=v.indexOf('.');
+            left=Math.max(left,measure(font,j<0?v:v.slice(0,j)));
+            right=Math.max(right,measure(font,j<0?'':v.slice(j)));
+          }else max=Math.max(max,measure(font,v));
+        }
+        for(const c of cells){
+          if(c.dataset.tone)max=Math.max(max,measure(getComputedStyle(c),c.innerText));
+          if(c.firstElementChild && !c.firstElementChild.hasAttribute("data-decimal-spacer"))max=Math.max(max,c.firstElementChild.getBoundingClientRect().width);
+          if(cols[i]==='decimal' && !c.dataset.tone){
+            const v=c.textContent,j=v.indexOf('.');
+            let spacer=c.querySelector('[data-decimal-spacer]');
+            if(!spacer){
+              spacer=document.createElement('span');
+              spacer.dataset.decimalSpacer='';
+              spacer.setAttribute('aria-hidden','true');
+              spacer.style.display='inline-block';
+              c.append(spacer);
+            }
+            spacer.style.width=Math.max(0,right-measure(font,j<0?'':v.slice(j)))+'px';
+          }
+        }
+        const pad=parseFloat(hd.paddingLeft)+parseFloat(hd.paddingRight);
+        const width=Math.ceil(Math.max(max,left+right,measure(hd,h.textContent))+pad);
+        h.style.width=width+'px';
+        return width;
+      });
+      table.style.width=widths.reduce((a,b)=>a+b,0)+'px';
+      model.widths=widths;
+    }
+    fit();
+    document.fonts.ready.then(fit);
+    return model;
+  }
+  // Verify the full data set, including pages that have not been rendered.
+  function checkRows(rules,cols,rows){
+    const issues=[], states=new Map(Object.entries(rules.states).filter(([k])=>k!=='value').map(([k,v])=>[v.label,[k,v]]));
+    const patterns=cols.map(k=>rules.patterns[k]?new RegExp(rules.patterns[k]):null);
+    if(!cols.length||cols.some(k=>!Object.hasOwn(rules.columns,k)))issues.push({code:'COL',row:0,col:0});
+    rows.forEach((row,i)=>{
+      if(row.length!==cols.length)issues.push({code:'COL',row:i+1,col:0});
+      row.forEach((value,j)=>{
+        const v=String(value??'').trim(),state=states.get(v);
+        let code;
+        if(!v)code='DATA';
+        else if(state){
+          if(!state[1].final)code='FINAL';
+          else if(state[0]==='empty-string'&&!['text','identifier'].includes(cols[j]))code='COL';
+        }else if(patterns[j]&&!patterns[j].test(v))code='COL';
+        if(code)issues.push({code,row:i+1,col:j+1});
+      });
+    });
+    return {canFinalize:issues.length===0,issues};
+  }
+  return {prepare,checkRows,model:t=>models.get(t)};
+})();
+// Measure the read-only rule list separately from the editable register rows.
+(() => {
+  const table = document.getElementById("decision-rules");
+  const catalog = JSON.parse(document.getElementById("modbus-design-decisions").textContent);
+  const detail = document.getElementById("decision-detail");
+  const approval = document.querySelector("#decisions-panel .decision-approval");
+  function append(parent, tag, text) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    parent.append(node);
+    return node;
+  }
+  const fallback = catalog.decisions[catalog.otherwise];
+  document.getElementById("decision-count").textContent = catalog.rules.length + "件";
+  document.getElementById("decision-standard").textContent = catalog.standard;
+  append(approval, "strong", "判定");
+  approval.append("検討区分は規則ごとの論点を示します。個々の指摘はシナリオの条件に沿って判定します。該当するシナリオがない場合や、判断材料が不足する場合は「" + fallback + "」とします。");
+  append(approval, "br");
+  append(approval, "strong", "承認");
+  approval.append(catalog.approval);
+
+  for (const rule of catalog.rules) {
+    const row = table.tBodies[0].insertRow();
+    const label = "Rule " + rule.rule;
+    for (const value of [label, catalog.categories[rule.category], rule.target, rule.design, rule.reason]) {
+      const cell = row.insertCell();
+      cell.dataset.source = value;
+      cell.textContent = value;
+    }
+    if (!rule.scenarios.length && !rule.note) continue;
+    const article = append(detail, "article");
+    article.id = "decision-" + rule.rule.replaceAll(".", "-");
+    article.setAttribute("aria-label", label + "　" + rule.target);
+    article.hidden = true;
+    row.setAttribute("aria-controls", article.id);
+    for (const scenario of rule.scenarios) {
+      const heading = append(article, "h3");
+      append(heading, "span", "シナリオ");
+      heading.append(scenario.title);
+      const steps = append(article, "ul");
+      steps.className = "decision-steps";
+      steps.dataset.scenario = scenario.id;
+      const decision = catalog.decisions[scenario.then.decision] ?? fallback;
+      const reason = scenario.then.reason ?? "";
+      for (const [name, text] of [
+        ["Given（前提）", scenario.given.text],
+        ["When（条件）", scenario.when.text],
+        ["Then（期待結果）", reason + "指摘を「" + decision + "」に分類する。"]
+      ]) {
+        const step = append(steps, "li");
+        append(step, "strong", name);
+        append(step, "p", text);
+      }
+    }
+    if (rule.note) {
+      append(article, "h4", "補足");
+      append(article, "p", rule.note);
+    }
+  }
+  const rows = Array.from(table.tBodies[0].rows, row => Array.from(row.cells, cell => cell.dataset.source));
+  const rules = JSON.parse(document.getElementById("decision-table-rules").textContent);
+  window.TechnicalTable.prepare(table, rules, rows);
+
+  // A rule without scenarios or a note has no detail pane.
+  const list = table.parentElement;
+  const entries = Array.from(table.tBodies[0].rows);
+  function selectRule(row) {
+    for (const entry of entries) {
+      entry.tabIndex = entry === row ? 0 : -1;
+      entry.setAttribute("aria-selected", String(entry === row));
+    }
+    const id = row.getAttribute("aria-controls");
+    let hasNote = false;
+    for (const note of detail.children) {
+      note.hidden = note.id !== id;
+      if (!note.hidden) hasNote = true;
+    }
+    detail.hidden = !hasNote;
+    detail.scrollTop = 0;
+  }
+
+  entries.forEach((row, index) => {
+    row.addEventListener("click", () => {
+      selectRule(row);
+      row.focus({preventScroll: true});
+    });
+    row.addEventListener("keydown", event => {
+      if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+      let next;
+      switch (event.key) {
+        case "ArrowUp": next = entries[index - 1]; break;
+        case "ArrowDown": next = entries[index + 1]; break;
+        case "Home": next = entries[0]; break;
+        case "End": next = entries[entries.length - 1]; break;
+        case "Enter":
+        case " ": next = row; break;
+        default: return;
+      }
+      event.preventDefault();
+      if (!next) return;
+      selectRule(next);
+      next.focus({preventScroll: true});
+      // Keep the selected row below the sticky header without moving the page.
+      const rect = next.getBoundingClientRect();
+      const top = table.tHead.rows[0].cells[0].getBoundingClientRect().bottom;
+      const bottom = list.getBoundingClientRect().top + list.clientHeight;
+      if (rect.top < top) list.scrollTop += rect.top - top;
+      else if (rect.bottom > bottom) list.scrollTop += rect.bottom - bottom;
+    });
+  });
+  if (entries.length) selectRule(entries[0]);
+})();
 </script>
 </body>
 </html>

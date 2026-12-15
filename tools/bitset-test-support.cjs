@@ -19,10 +19,10 @@ function functionBody(source, name) {
 function loadBitsetApi(files, register, bitsetId, width) {
   const source = files["modbus_reg_access_slave.c"];
   const header = files["modbus_reg_bits_slave.h"];
-  const state = {raw:0, attempts:0, dirty:0, notifications:0, reject:false};
+  const state = {raw:0, reads:0, attempts:0, dirty:0, notifications:0, reject:false};
   const context = vm.createContext({MODBUS_BIT_OFF:0, MODBUS_BIT_ON:1,
     ["MODBUS_IDX_" + register]:0,
-    ["get_" + register]:()=>state.raw,
+    ["get_" + register]:()=>{state.reads++;return state.raw;},
     ["reg_slave_set_uint" + width]:(_index, value)=>{
       state.attempts++;
       if(state.reject)return 0;
@@ -33,7 +33,7 @@ function loadBitsetApi(files, register, bitsetId, width) {
     modbus_reg_update_notify_internal_set:()=>{state.notifications++;}
   });
   for(const [,name,expression] of header.matchAll(/^#define (\w+_MASK) (.+)$/gm)) {
-    vm.runInContext("var "+name+" = "+expression.replace(/(\d+)(?:UL|U)\b/g,"$1")+";",context);
+    vm.runInContext("var "+name+" = "+expression.replace("(uint16_t)1U","1U").replace(/(\d+)(?:UL|U)\b/g,"$1")+";",context);
   }
   const bits = [...header.matchAll(new RegExp("#define " + bitsetId.toUpperCase() + "_(\\w+)_MASK", "g"))].map(m=>m[1].toLowerCase());
   const names = ["apply_"+register+"_bits_raw", "get_"+register+"_bits", "set_"+register+"_bits", "clear_"+register+"_all",
@@ -41,7 +41,8 @@ function loadBitsetApi(files, register, bitsetId, width) {
   for(const name of names) {
     const c=functionBody(source,name);
     const parameters=c.parameters==="void" ? "" : c.parameters.split(",").map(p=>p.trim().split(/\s+/).at(-1)).join(",");
-    const body=c.body.replace(/\b\w+_bits_t bits;/g,"let bits = {};")
+    const body=c.body.replace(/\bint result = 0;/g,"let result = 0;")
+      .replace(/\b\w+_bits_t bits;/g,"let bits = {};")
       .replace(/\b(?:uint16_t|uint32_t) (\w+);/g,"let $1;")
       .replace(/\((?:uint16_t|uint32_t)\)/g,"").replace(/(\d+)(?:UL|U)\b/g,"$1");
     vm.runInContext("function "+name+"("+parameters+") {"+body+"}",context);

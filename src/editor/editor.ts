@@ -596,18 +596,134 @@ $("save-json").addEventListener("click", () => {
   download(filename, JSON.stringify(validated.documentValue, null, 2) + "\n", "application/json");
   message("JSONのエクスポートを開始しました。");
 });
-$("open-code").addEventListener("click", () => {
+type OutputDirectory = FileSystemDirectoryHandle & {
+  requestPermission?: (options: {mode: "readwrite"}) => Promise<PermissionState>;
+};
+const pickOutput = (window as Window & {
+  showDirectoryPicker?: (options: {id: string; mode: "readwrite"; startIn?: FileSystemDirectoryHandle}) => Promise<OutputDirectory>;
+}).showDirectoryPicker;
+const selectFolder = $("choose-output", HTMLButtonElement);
+const saveFolder = $("save-folder", HTMLButtonElement);
+const saveZip = $("save-zip", HTMLButtonElement);
+const closeCode = $("close-code", HTMLButtonElement);
+let outputDirectory: OutputDirectory | undefined;
+let preparingOutput = false;
+let writingOutput = false;
+
+// A local HTML copy must not inherit a different project's destination.
+// IndexedDB stores only the browser handle. Permission is requested on click.
+function folderPreference(handle?: OutputDirectory): Promise<OutputDirectory | undefined> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("modbus-editor-output", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("folders");
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(Error("保存先の履歴を開けません。"));
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction("folders", handle ? "readwrite" : "readonly");
+      const store = tx.objectStore("folders");
+      const key = location.href.split(/[?#]/)[0];
+      const read = handle ? undefined : store.get(key);
+      if (handle) store.put(handle, key);
+      tx.oncomplete = () => resolve(handle ?? read?.result);
+      tx.onabort = () => reject(tx.error);
+      db.close();
+    };
+  });
+}
+
+function updateOutputControls() {
+  const busy = preparingOutput || writingOutput;
+  closeCode.disabled = busy;
+  selectFolder.disabled = busy || !pickOutput;
+  saveFolder.disabled = busy || !outputDirectory || !pickOutput || !codeFiles[MANIFEST_JSON];
+  saveZip.disabled = busy || !codeFiles[MANIFEST_JSON];
+  $("output-folder").textContent = !pickOutput ? "このブラウザではZIP保存をご利用ください。" :
+    outputDirectory ? outputDirectory.name : "未選択";
+}
+
+function outputMessage(text: string, error = false) {
+  const status = $("output-message");
+  status.textContent = text;
+  status.dataset.error = String(error);
+}
+
+codeDialog.addEventListener("cancel", event => {
+  if (preparingOutput || writingOutput) event.preventDefault();
+});
+
+$("open-code").addEventListener("click", async () => {
   const validated = validatedForExport();
-  if (!validated) return;
-  codeFiles = generateModbusFiles(validated);
-  codeSelection.replaceChildren(...Object.keys(codeFiles).map(filename => new Option(filename, filename)));
-  showCode();
+  if (!validated || preparingOutput || writingOutput) return;
+  preparingOutput = true;
+  codeFiles = {};
+  codeSelection.replaceChildren();
+  $("identifier-stats").hidden = true;
+  $("code").textContent = "";
+  updateOutputControls();
+  outputMessage("出力ファイルを準備しています。");
   codeDialog.showModal();
+  try {
+    const batch = await makeOutputPackage(validated, $("modbus-design-decisions").textContent ?? "");
+    codeFiles = batch.files;
+    const stats = batch.identifiers;
+    $("identifier-max").textContent = String(stats.maxLength);
+    $("identifier-prefix").textContent = String(stats.requiredPrefix);
+    $("identifier-longest").textContent = stats.longest;
+    $("identifier-first").textContent = stats.pair[0];
+    $("identifier-second").textContent = stats.pair[1];
+    $("identifier-stats").hidden = false;
+    codeSelection.replaceChildren(...Object.keys(codeFiles).map(filename => new Option(filename, filename)));
+    showCode();
+    outputMessage("");
+    if (pickOutput && !outputDirectory) outputDirectory = await folderPreference().catch(() => undefined);
+  } catch (error) {
+    outputMessage("一括生成に失敗しました。 " + String(error), true);
+  } finally {
+    preparingOutput = false;
+    updateOutputControls();
+  }
 });
 codeSelection.addEventListener("change", showCode);
-$("save-zip").addEventListener("click", () => {
+selectFolder.addEventListener("click", async () => {
+  if (!pickOutput || writingOutput) return;
+  writingOutput = true;
+  updateOutputControls();
+  try {
+    outputDirectory = await pickOutput.call(window, {id: "modbus-slave-output", mode: "readwrite", ...(outputDirectory ? {startIn: outputDirectory} : {})});
+    outputMessage("出力先を選択しました。");
+    await folderPreference(outputDirectory).catch(() => outputMessage("出力先はこのタブでのみ保持します。"));
+  } catch (error) {
+    if ((error as DOMException).name !== "AbortError") outputMessage("フォルダーを選択できません。 " + String(error), true);
+  } finally {
+    writingOutput = false;
+    updateOutputControls();
+  }
+});
+saveFolder.addEventListener("click", async () => {
+  const dir = outputDirectory;
+  if (!dir || saveFolder.disabled) return;
+  writingOutput = true;
+  updateOutputControls();
+  outputMessage("出力先のファイルを照合しています。");
+  try {
+    if (dir.requestPermission && await dir.requestPermission({mode: "readwrite"}) !== "granted") {
+      throw Error("書き込みが許可されていません。出力先を選び直してください。");
+    }
+    const write = () => writeOutputFolder(dir, codeFiles);
+    const result = navigator.locks ? await navigator.locks.request("modbus-slave-output", write) : await write();
+    outputMessage("出力完了　新規 " + result.created + " 件　更新 " + result.updated + " 件　変更なし " + result.unchanged + " 件" +
+      (result.obsolete.length ? "　前回のみのファイルは削除していません。 " + result.obsolete.join("、") : ""));
+  } catch (error) {
+    outputMessage(error instanceof Error ? error.message : String(error), true);
+  } finally {
+    writingOutput = false;
+    updateOutputControls();
+  }
+});
+saveZip.addEventListener("click", () => {
   download(CODE_ZIP, zipFiles(codeFiles), "application/zip");
-  message("C/HのZIPダウンロードを開始しました。");
+  outputMessage("ZIPのダウンロードを開始しました。");
 });
 $("validation-button").addEventListener("click", () => showIssues());
 for (const field of ["nvmSize"] as const) {
