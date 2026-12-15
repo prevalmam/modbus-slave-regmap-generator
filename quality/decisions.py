@@ -48,6 +48,21 @@ def verified_macro_prefix(hit, macro, manifest):
     return all(len(commonprefix([name, peer])) < required for peer in peers)
 
 
+def reported_bit_member(source, column):
+    """Recognize the generated assignment and comparison forms at the reported column."""
+    if any(marker in source for marker in ('"', "'", "/*", "*/", "//")):
+        return False
+    for member in re.finditer(r"\bbits\.([a-fA-F]+l)\b", source):
+        if member.start(1) + 1 != column:
+            continue
+        before = source[:member.start()].rstrip()
+        after = source[member.end():].lstrip()
+        if not before:
+            return after.startswith("=") and not after.startswith("==")
+        return before.endswith("(") and bool(re.match(r"==\s*MODBUS_BIT_(?:ON|OFF)\b", after))
+    return False
+
+
 def decide(hit, manifest, rules, version):
     diag = hit["diagnostic"]
     if hit.get("custom"):
@@ -81,14 +96,9 @@ def decide(hit, manifest, rules, version):
     elif rule == "5.4" and macro:
         if verified_macro_prefix(hit, macro, manifest):
             evidence.update(name_kind="macro_name", shared_prefix=True, required_prefix_verified=True)
-    elif rule == "7.3":
-        # Only an exact member token on a simple source line can establish the known false positive.
-        token = next((m for m in re.finditer(r"\b[A-Za-z_]\w*\b", source)
-                      if m.start() + 1 == hit["column"]), None)
-        if token and re.fullmatch("[a-fA-F]+l", token[0]) and re.fullmatch(
-                r"\s*bits\.", source[:token.start()]) and re.match(r"\s*=", source[token.end():]):
-            evidence.update(tool="cppcheck", tool_version=version, diagnostic=diag,
-                            token_kind="identifier", source_location_verified=True)
+    elif rule == "7.3" and reported_bit_member(source, hit["column"]):
+        evidence.update(tool="cppcheck", tool_version=version, diagnostic=diag,
+                        token_kind="identifier", source_location_verified=True)
     candidates = []
     for scenario in rules.get(rule, []):
         given = scenario["given"]["facts"]

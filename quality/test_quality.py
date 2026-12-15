@@ -95,6 +95,32 @@ class QualityTests(unittest.TestCase):
                        dict(diagnostic="misra-c2012-10.4")]:
             self.assertEqual(decide(dict(hit,**change),{},scenarios,"2.23.0")[0],"FAIL")
 
+    def test_bit_member_comparisons_require_the_reported_identifier(self):
+        rules = {"7.3": [dict(id="known", given=dict(facts=dict(tool="cppcheck", tool_version="2.23.0")),
+                             when=dict(facts=dict(token_kind="identifier", source_location_verified=True)),
+                             then=dict(decision="false_positive"))]}
+
+        def verdict(line, column, version="2.23.0"):
+            hit = dict(diagnostic="misra-c2012-7.3", file="modbus_reg_access_slave.c",
+                       source=line, column=column)
+            return decide(hit, {}, rules, version)[0]
+
+        line = "    if (((bits.fal == MODBUS_BIT_OFF) || (bits.fal == MODBUS_BIT_ON)) &&"
+        for pos in (line.index("fal"), line.rindex("fal")):
+            self.assertEqual(verdict(line, pos + 1), "ACCEPTED")
+            self.assertEqual(verdict(line, pos + 2), "FAIL")
+            self.assertEqual(verdict(line, pos + 1, "2.24.0"), "FAIL")
+        for source in ("if (bits.fal == MODBUS_BIT_ON)", "        ((bits.fal == MODBUS_BIT_OFF) ||",
+                       "raw = (uint16_t)((bits.fal == MODBUS_BIT_ON) ? MASK : 0U);"):
+            self.assertEqual(verdict(source, source.index("fal") + 1), "ACCEPTED")
+        for source, token in [("if (bits.fal == MODBUS_BIT_ON && n == 1l)", "1l"),
+                              ("if (bits.fal == MODBUS_BIT_ON && n == 0xAFl)", "0xAFl"),
+                              ("if (other.fal == MODBUS_BIT_ON)", "fal"),
+                              ("if (bits.fault == MODBUS_BIT_ON)", "fault"),
+                              ('log("(bits.fal == MODBUS_BIT_ON)");', "fal"),
+                              ("/* (bits.fal == MODBUS_BIT_ON) */", "fal")]:
+            self.assertEqual(verdict(source, source.index(token) + 1), "FAIL")
+
     def test_integrated_only_rule_does_not_approve_generated_size(self):
         hit = dict(diagnostic="misra-c2012-2.5",source="#define LEN (1U)",file="x.h",line=4)
         manifest = dict(public_macros=[dict(name="LEN",header="x.h",line=4,expression="(1U)",macro_type="public_size")])

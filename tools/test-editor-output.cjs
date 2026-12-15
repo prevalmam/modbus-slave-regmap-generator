@@ -45,6 +45,26 @@ function folder(initial = {}) {
   };
 }
 
+test("manifest locates both index macros sharing a long prefix", async () => {
+  const project = core.sampleProject();
+  const names = ["ExampleSeriesChannelLeft", "ExampleSeriesChannelRight"];
+  for (const [i, name] of names.entries()) project.registers[i].name = name;
+  const {validated, errors} = core.inspectProject(project);
+  assert.equal(errors.length, 0);
+  const {files} = await core.makeOutputPackage(validated, catalog);
+  const header = "modbus_reg_idx_slave.h";
+  const lines = files[header].split("\n");
+  const facts = JSON.parse(files[manifest]).public_macros.filter(m => m.header === header);
+  assert.equal(facts.length, lines.filter(line => line.startsWith("#define MODBUS_IDX_")).length);
+  for (const [i, name] of names.entries()) {
+    const matches = facts.filter(m => m.name === "MODBUS_IDX_" + name);
+    assert.equal(matches.length, 1);
+    const [macro] = matches;
+    assert.equal(macro.expression, "(" + i + ")");
+    assert.equal(lines[macro.line - 1], "#define " + macro.name + "  " + macro.expression);
+  }
+});
+
 test("one deterministic package describes exact C/H bytes, rules and API ownership", async () => {
   const {files, identifiers} = await create();
   assert.deepEqual((await create()).files, files);
