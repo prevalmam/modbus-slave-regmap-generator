@@ -52,7 +52,7 @@ function scalarSetter(source, suffix, size) {
 }
 
 test("bitset defaults use the matching typed pool and slot", () => {
-  const source = generate(core.sampleProject()).files["modbus_reg_access_slave.c"];
+  const source = generate(core.sampleProject()).files["modbus_slave.c"];
   for (const [name, width] of [["SystemFlags", 16], ["SystemFlags32", 32]]) {
     assert.match(body(source, "get_" + name + "_default").trim(),
       new RegExp("^return g_mb_default_uint" + width + "\\[MB_I\\d+_" + name + "\\];$"));
@@ -66,7 +66,7 @@ test("numeric-only access copies the exact scalar width and marks NVM only for a
     core.draftRow({address: 1, name: "large", type: "uint32_t", nvmOffset: 2}),
     core.draftRow({address: 3, name: "real", type: "float", nvmOffset: 6})
   ];
-  const source = generate(p).files["modbus_reg_access_slave.c"];
+  const source = generate(p).files["modbus_slave.c"];
   assert.ok(source.includes("#include <string.h>"));
   for (const [suffix, Type, low, high] of [
     ["uint16", Uint16Array, 1, 65534], ["uint32", Uint32Array, 1, 0xfffffffe], ["float", Float32Array, -2.5, 3.25]
@@ -98,7 +98,7 @@ test("numeric-only access copies the exact scalar width and marks NVM only for a
 // value decoding and NVM value validation are mocked.
 // Target C89 syntax and static analysis are checked separately.
 function runtime(p = fixture()) {
-  const {files, validated} = generate(p), parser = files["modbus_parser.c"];
+  const {files, validated} = generate(p), parser = files["modbus_slave.c"];
   const entries = core.generatorEntries(validated);
   const bytes = n => Uint8Array.of(n & 255, n >> 8);
   const read16 = data => data[0] | data[1] << 8;
@@ -121,7 +121,7 @@ function runtime(p = fixture()) {
     reset_entry: entry => entry.ram_ptr.set(entry.default_value),
     g_mb_ram_uint16: [], g_mb_min_uint16: [], g_mb_max_uint16: [],
     modbus_write_guard_entry_is_busy: () => 0,
-    snapshot_initialize: () => {}, snapshot_set_after_pointer: () => {},
+    snapshot_initialize: () => {}, record_group_write: () => {},
     run_user_write_check: () => 0, normalize_user_write_result: value => value,
     decode_entry_after_value: (entry, data, after) => {
       const value = data[0] << 8 | data[1];
@@ -166,13 +166,13 @@ function runtime(p = fixture()) {
   require("./write-test-support.cjs").loadWrite(parser, context);
   for (const name of ["modbus_reg_update_notify_master_write", "modbus_reg_update_notify_internal_set"]) {
     if (name.endsWith("internal_set") && !p.registers.some(row => row.updateNotify)) {
-      assert.ok(!files["modbus_reg_update_notify_slave.c"].includes(name));
+      assert.ok(!files["modbus_slave.c"].includes(name));
       continue;
     }
     const args = name.endsWith("master_write") ? "start_addr,num_regs" : "table_index";
-    vm.runInContext("function " + name + "(" + args + "){" + declarations(expressions(body(files["modbus_reg_update_notify_slave.c"], name))) + "}", context);
+    vm.runInContext("function " + name + "(" + args + "){" + declarations(expressions(body(files["modbus_slave.c"], name))) + "}", context);
   }
-  const nvm = files["modbus_reg_nvm_slave.c"];
+  const nvm = files["modbus_slave.c"];
   // Bind the function-local static arrays once, outside the simulated call.
   const resetArrays = /static const uint16_t (s_reset_group_\d+)\[\] = \{([^}]+)\};/g;
   for (const [, name, values] of body(nvm, "modbus_reg_reset_defaults").matchAll(resetArrays)) {
@@ -181,14 +181,15 @@ function runtime(p = fixture()) {
   vm.runInContext("var s_nvm_dirty=0;", context);
   for (const [name, args] of [["nvm_storage_is_ready", ""], ["modbus_reg_nvm_mark_dirty", ""], ["modbus_reg_load_defaults", ""],
     ["modbus_reg_reset_defaults", "group"],
-    ["modbus_reg_nvm_capture_if_changed", "dst,capacity"], ["modbus_reg_nvm_restore", "src,size"]]) {
+    ["modbus_reg_nvm_capture_if_changed", "dst,capacity"],
+    ["nvm_restore_entry", "i,src"], ["modbus_reg_nvm_restore", "src,size"]]) {
     let c = body(nvm, name).replace(resetArrays, "").replaceAll("&g_reg_table_slave[i]", "g_reg_table_slave[i]")
       .replace("&dst[entry->nvm_offset]", "dst.subarray(entry->nvm_offset)")
       .replace("&src[entry->nvm_offset]", "src.subarray(entry->nvm_offset)")
       .replace(/sizeof\((s_reset_group_\d+)\) \/ sizeof\(\1\[0\]\)/g, "$1.length");
     vm.runInContext("function " + name + "(" + args + "){" + declarations(expressions(c)) + "}", context);
   }
-  const access = files["modbus_reg_access_slave.c"];
+  const access = files["modbus_slave.c"];
   const setter = scalarSetter(access, "uint16", 2);
   vm.runInContext("function reg_slave_set_uint16(table_index,value){" + setter + "}", context);
   context.write_nvm_if_used = offset => {if (offset !== 256) context.modbus_reg_nvm_mark_dirty();};
@@ -211,8 +212,8 @@ test("addressless RAM and saved fields roundtrip with schema 7 and retain named 
   assert.match(files["modbus_reg_access_slave.h"], /uint16_t get_private_saved\(void\);/);
   assert.match(files["modbus_reg_access_slave.h"], /int set_private_saved\(uint16_t value\);/);
   assert.match(files["modbus_reg_map_slave_internal.h"], /ACCESS_READWRITE,\s+ACCESS_INTERNAL/);
-  assert.equal((files["modbus_reg_map_slave.c"].match(/ACCESS_INTERNAL/g) || []).length, 2);
-  assert.match(files["modbus_reg_nvm_slave.c"], /MODBUS_IDX_private_saved/);
+  assert.equal((files["modbus_slave.c"].split("/* --- Update notifications --- */")[0].match(/ACCESS_INTERNAL/g) || []).length, 2);
+  assert.match(files["modbus_slave.c"], /MODBUS_IDX_private_saved/);
 });
 
 test("numeric arrays, strings, enums and bitsets also support addressless fields", () => {
@@ -491,6 +492,36 @@ test("no reset groups leave both RAM and the dirty flag untouched for any group"
       assert.equal(c.modbus_reg_reset_defaults(value), c.MODBUS_RESET_INVALID_GROUP);
       assert.equal(c.s_nvm_dirty, dirty);
       assert.deepEqual(table.map(row => Array.from(row.ram_ptr)), before);
+    }
+  }
+});
+
+test("NVM restore repairs an early entry and restores later entries across RAM-only rows", () => {
+  const {context: c, table, read16} = runtime();
+  const image = new Uint8Array(256);
+  image.set([255, 255, 12, 0, 13, 0]);
+  c.set_private_saved(25);
+  c.set_private_ram(888);
+  assert.equal(c.modbus_reg_nvm_restore(image, 256), c.MODBUS_NVM_RESTORE_REPAIRED);
+  assert.equal(c.get_private_saved(), 123);
+  assert.equal(read16(table[1].ram_ptr), 12);
+  assert.equal(c.get_private_ram(), 888);
+  assert.equal(read16(table[3].ram_ptr), 13);
+  assert.equal(c.modbus_reg_nvm_capture_if_changed(image, 256), c.MODBUS_NVM_CAPTURE_CAPTURED);
+  assert.deepEqual([...image.slice(0, 6)], [123, 0, 12, 0, 13, 0]);
+  assert.equal(c.modbus_reg_nvm_capture_if_changed(image, 256), c.MODBUS_NVM_CAPTURE_UNCHANGED);
+});
+
+test("reset sentinel and unknown groups leave registers and pending saves unchanged", () => {
+  const {context: c, table} = runtime();
+  c.set_private_saved(678);
+  const before = table.map(entry => Array.from(entry.ram_ptr));
+  for (const dirty of [0, 1]) {
+    c.s_nvm_dirty = dirty;
+    for (const group of [c.MODBUS_RESET_GROUP_COUNT, 65535]) {
+      assert.equal(c.modbus_reg_reset_defaults(group), c.MODBUS_RESET_INVALID_GROUP);
+      assert.deepEqual(table.map(entry => Array.from(entry.ram_ptr)), before);
+      assert.equal(c.s_nvm_dirty, dirty);
     }
   }
 });

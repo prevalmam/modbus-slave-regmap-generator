@@ -87,8 +87,38 @@ def check_c89(clang, work, units):
                           cwd=work, capture_output=True, timeout=120)
 
 
+LINKAGE = "misc-use-internal-linkage"
+
+
+def check_linkage(tidy, work, units):
+    config = {"Checks": "-*," + LINKAGE, "CheckOptions": {
+        LINKAGE + ".AnalyzeFunctions": "true", LINKAGE + ".AnalyzeVariables": "false"}}
+    proc = subprocess.run([tidy, "--quiet", "--config=" + json.dumps(config), *units, "--",
+                           "-std=c89", "--target=msp430", "-ffreestanding", "-nostdinc", "-isystem", str(HERE / "include")],
+                          cwd=work, capture_output=True, encoding="utf-8", errors="replace", timeout=120)
+    if proc.returncode:
+        raise ValueError((proc.stdout + proc.stderr)[:2000] or "clang-tidy failed")
+    paths = {(Path(work) / unit).resolve() for unit in units}
+    issues = []
+    for text in (proc.stdout + "\n" + proc.stderr).splitlines():
+        if not text.endswith("[" + LINKAGE + "]"):
+            continue
+        match = re.fullmatch(r"(.+):(\d+):(\d+): warning: (.+) \[misc-use-internal-linkage\]", text)
+        if not match:
+            raise ValueError(text)
+        file, line, col, message = match.groups()
+        path = (Path(work) / file).resolve()
+        if path not in paths:
+            raise ValueError(text)
+        issues.append(dict(diagnostic=LINKAGE, file=path.name, line=int(line), column=int(col),
+                           source=path.read_text(encoding="utf-8").splitlines()[int(line)-1],
+                           severity="style", custom=LINKAGE, message=message))
+    return issues
+
+
 class Engine:
-    def __init__(self, cppcheck, clang):
+    def __init__(self, cppcheck, clang, clang_tidy=None):
+        self.tidy = str(Path(shutil.which(clang_tidy) or clang_tidy).resolve()) if clang_tidy else None
         self.exe = cppcheck or "cppcheck"
         self.exe = Path(shutil.which(str(self.exe)) or self.exe).resolve()
         self.clang = shutil.which(clang)
@@ -97,6 +127,8 @@ class Engine:
         self.flags = ["-I" + str(HERE / "include")]
         self.rules = [read(RULES / "rules.json"), slave.read_rule(RULES / "slave_rule.json"),
                       slave.read_default_rule(RULES / "default_rule.json"), slave.read_goto_rule(RULES / "goto_rule.json"),
+                      slave.read_continue_rule(RULES / "continue_rule.json"),
+                      slave.read_enum_rule(RULES / "enum_rule.json"),
                       slave.read_nesting_rule(RULES / "nesting_rule.json")]
         self.limit = self.rules[-1]["max_depth"]
         checks = {key: val for rule in self.rules[1:] for key, val in rule["check"].items()}
@@ -113,11 +145,22 @@ class Engine:
             (work / "flow.c").write_text(slave.PROBE, encoding="utf-8", newline="\n")
             _, hits = invoke(self.exe, work, self.flags, ["flow.c"], slave=True)
             slave.verify_probe(hits, checks)
+            if self.tidy:
+                (work / "api.h").write_text("void api(void);\n", encoding="utf-8")
+                (work / "probe.c").write_text(
+                    '#include "api.h"\nint shared;\nstatic void local(void) {}\n'
+                    'void helper(void) { local(); }\nvoid api(void) { helper(); }\n', encoding="utf-8")
+                probe = check_linkage(self.tidy, work, ["probe.c"])
+                if [hit["line"] for hit in probe] != [4]:
+                    raise ValueError("clang-tidy linkage self-test failed")
         self.meta = {"cppcheck": self.version, "clang": subprocess.check_output(
             [self.clang, "--version"], encoding="utf-8", errors="replace").splitlines()[0],
             "self_test":"PASS", "custom":self.custom, "depth_limit":self.limit,
             "kit_sha256":{p.relative_to(HERE).as_posix():digest(p)
                           for p in sorted(HERE.rglob("*")) if p.suffix in (".json",".py",".xml",".h",".cjs")}}
+
+        self.meta["clang_tidy"] = (subprocess.check_output(
+            [self.tidy, "--version"], encoding="utf-8", errors="replace").strip() if self.tidy else None)
 
     def check(self, src):
         with tempfile.TemporaryDirectory() as d:
@@ -142,6 +185,8 @@ class Engine:
                 raise ValueError(text or "Clang failed")
             result.update(syntax="FAIL", syntax_error=text)
             return result
+        if self.tidy:
+            result["issues"].extend(check_linkage(self.tidy, work, units))
         invoke(self.exe, work, self.flags, units, config=True)
         version, errors = invoke(self.exe, work, self.flags, units, slave=True)
         if version != self.version:

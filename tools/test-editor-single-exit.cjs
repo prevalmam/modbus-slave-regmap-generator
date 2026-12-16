@@ -25,7 +25,7 @@ test("emitted register helpers have one return at the end", () => {
       "modbus_reg_enum_wire_value_is_valid"]
   })) {
     for (const name of names) {
-      const {body} = functionBody(files["modbus_reg_" + file + "_slave.c"], name);
+      const {body} = functionBody(files["modbus_slave.c"], name);
       assert.equal((body.match(/\breturn\b/g) || []).length, 1, name);
       assert.match(body, /return \w+;\s*$/, name);
     }
@@ -38,7 +38,7 @@ test("array writes preserve bounds, change-only NVM writes and successful-write 
   Object.assign(row, {updateNotify: true, nvmOffset: "128"});
   const result = core.inspectProject(project);
   assert.equal(result.errors.length, 0, JSON.stringify(result.errors));
-  const code = core.generateModbusFiles(result.validated)["modbus_reg_access_slave.c"];
+  const code = core.generateModbusFiles(result.validated)["modbus_slave.c"];
   const {body} = functionBody(code, "set_ChannelOffsets");
   const ram = [0, 0, 0, 0], events = [];
   const entry = {nvm_offset: 128};
@@ -66,7 +66,7 @@ test("array writes preserve bounds, change-only NVM writes and successful-write 
 });
 
 test("failed enum conversion skips the write and only a successful write notifies", () => {
-  const {body} = functionBody(generate()["modbus_reg_access_slave.c"], "set_OperationRequest");
+  const {body} = functionBody(generate()["modbus_slave.c"], "set_OperationRequest");
   const calls = [];
   const context = vm.createContext({
     MODBUS_IDX_OperationRequest: 12,
@@ -92,7 +92,7 @@ test("failed enum conversion skips the write and only a successful write notifie
 test("C strings stop at NUL, fixed fields require zero padding and allow full width", () => {
   const files = generate();
   function validator(file, name, args) {
-    const {body} = functionBody(files["modbus_reg_" + file + "_slave.c"], name);
+    const {body} = functionBody(files["modbus_slave.c"], name);
     const js = body.replace(/\(void \*\)0/g, "null").replace(/\(unsigned char\)/g, "")
       .replace(/\b(?:uint16_t|unsigned char|int) /g, "let ").replace(/([0-9A-F])U\b/g, "$1");
     return vm.runInNewContext("(function(" + args + ") {" + js + "})");
@@ -114,7 +114,7 @@ test("C strings stop at NUL, fixed fields require zero padding and allow full wi
 });
 
 test("string setters compare the full fixed field, including bytes after NUL", () => {
-  const access = generate()["modbus_reg_access_slave.c"];
+  const access = generate()["modbus_slave.c"].split("/* --- Register access --- */")[1].split("/* --- Nonvolatile storage --- */")[0];
   const setter = functionBody(access, "set_DeviceName").body;
   assert.match(setter, /if \(is_same_string_field\(ram, temp, sizeof\(temp\)\) == 0\)/);
   assert.doesNotMatch(access, /\bmemcmp\s*\(/);
@@ -141,15 +141,16 @@ test("string setters compare the full fixed field, including bytes after NUL", (
 test("NVM and parser helpers have one exit, including implicit exit for the void parser", () => {
   const files = generate();
   for (const [file, names] of Object.entries({
-    "modbus_reg_nvm_slave.c": ["nvm_entry_is_valid", "nvm_storage_is_ready", "validate_u16_data", "validate_u32_data",
+    nvm: ["nvm_entry_is_valid", "nvm_storage_is_ready", "validate_u16_data", "validate_u32_data",
       "validate_float_data", "validate_string_data", "nvm_data_is_valid", "modbus_reg_reset_defaults",
-      "modbus_reg_nvm_capture_if_changed", "modbus_reg_nvm_restore"],
-    "modbus_parser.c": ["find_read_entry_at_address", "append_read_entry", "handle_modbus_read", "calculate_crc",
+      "modbus_reg_nvm_capture_if_changed", "nvm_restore_entry", "modbus_reg_nvm_restore"],
+    parser: ["find_read_entry_at_address", "append_read_entry", "handle_modbus_read", "calculate_crc",
       "process_read_request", "process_single_write_request", "process_multi_write_request", "modbus_parse_and_reply",
-      "find_entry_at_address", "load_write_u16", "decode_entry_after_value", "normalize_user_write_result"]
+      "find_entry_at_address", "load_write_u16", "decode_uint16_entry", "decode_uint32_entry", "decode_float_entry",
+      "decode_string_entry", "decode_entry_after_value", "normalize_user_write_result"]
   })) {
     for (const name of names) {
-      const match = new RegExp("\\b" + name + "\\([^;{}]*\\)\\n\\{\\n([\\s\\S]*?)^\\}", "m").exec(files[file]);
+      const match = new RegExp("\\b" + name + "\\([^;{}]*\\)\\n\\{\\n([\\s\\S]*?)^\\}", "m").exec(files["modbus_slave.c"]);
       assert.ok(match, name);
       const isVoid = name === "modbus_parse_and_reply" || name.startsWith("process_");
       assert.equal((match[1].match(/\breturn\b/g) || []).length, isVoid ? 0 : 1, name);

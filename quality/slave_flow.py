@@ -1,4 +1,4 @@
-"""Cppcheck add-on for final else, switch default and nesting depth. Loaded only by the Slave check."""
+"""Cppcheck add-on for final else, switch default and enum coverage and nesting depth. Loaded only by the Slave check."""
 import json
 import re
 from pathlib import Path
@@ -30,6 +30,84 @@ def direct_comments(sources, start, end):
         elif not depth and text.startswith("/*"):
             yield text[2:-2].strip()
 
+
+
+def enum_names(enum):
+    """Walk the enumerator list, skipping commas inside initializers."""
+    names = []
+    token = enum.bodyStart.next
+    while token != enum.bodyEnd:
+        names.append(token.str)
+        while token != enum.bodyEnd and token.str != ",":
+            if token.str in ("(", "[", "{"):
+                token = token.link
+            token = token.next
+        if token != enum.bodyEnd:
+            token = token.next
+    return names
+
+
+def switch_arms(scope):
+    """Yield each label, colon and the next label or end of this switch."""
+    end = scope.bodyEnd
+    token = scope.bodyStart.next
+    while token != end:
+        if token.str in ("case", "default"):
+            label = token
+            colon = token.next
+            while colon != end and colon.str != ":":
+                if colon.str == "(":
+                    colon = colon.link
+                colon = colon.next
+            if colon == end:
+                raise ValueError("Malformed switch label")
+            token = colon.next
+            while token != end and token.str not in ("case", "default"):
+                if token.str == "{":
+                    token = token.link
+                token = token.next
+            yield label, colon, token
+        else:
+            if token.str == "{":
+                token = token.link
+            token = token.next
+
+
+def check_enum_switch(scope, sources):
+    control = scope.bodyStart.previous.link
+    expression = control.astOperand2
+    value_type = expression.valueType if expression else None
+    enum = value_type.typeScope if value_type else None
+    names = enum_names(enum) if enum and enum.type == "Enum" else []
+    seen = set()
+    for label, colon, stop in switch_arms(scope):
+        first = colon.next
+        while first != stop and first.str == ";" and first.column == 0:
+            first = first.next
+        if first == stop and stop != scope.bodyEnd and label.str != stop.str:
+            cppcheck.reportError(label, "style", "Separate case and default bodies", "sharedDefault")
+        if not names or label.str != "case":
+            continue
+        if label.next.next != colon or label.next.str not in names:
+            cppcheck.reportError(label, "style", "Use a named enumerator of the switch type", "enumLabel")
+        else:
+            seen.add(label.next.str)
+        if first == stop and stop != scope.bodyEnd:
+            continue  # Only the last label in a group owns its body.
+        comments = list(direct_comments(sources, colon, stop))
+        if first != stop and first.str == "{" and first.link.next == stop:
+            comments.extend(direct_comments(sources, first, first.link))
+        tags = [c for c in comments if c and c.split(maxsplit=1)[0] == TAG]
+        token = first
+        while token != stop and token.str in (";", "{", "}", "break"):
+            token = token.next
+        if token == stop and (len(tags) != 1 or not tags[0].isascii()):
+            cppcheck.reportError(label, "style", "Expected " + TAG + " in enum case", "enumUntagged")
+        elif token != stop and tags:
+            cppcheck.reportError(label, "style", "No-action tag with enum case code", "enumConflict")
+    missing = [name for name in names if name not in seen]
+    if missing:
+        cppcheck.reportError(control.previous, "style", "Missing enum cases: " + ", ".join(missing), "enumMissing")
 
 
 def check_default(scope, sources):
@@ -121,6 +199,12 @@ def check_flow(cfg, data):
             loc = SimpleNamespace(file=name, linenr=1, column=1)
             cppcheck.reportError(loc, "information", "Input read by addon", "input")
 
+    # Use preprocessed tokens so comments and quoted text are never statements.
+    for token in cfg.tokenlist:
+        if token.str == "continue" and (token.file == data.rawTokens[0].file or
+                                        token.file.replace("\\", "/").startswith("generated/")):
+            cppcheck.reportError(token, "style", "Do not use continue", "continueStatement")
+
     # Like misra_15_7, use Cppcheck's synthetic braces (column 0) around "else if".
     # A real "else { if (...) ... }" is a separate nesting level.
     report_depths(cfg, data.rawTokens[0].file)
@@ -129,6 +213,7 @@ def check_flow(cfg, data):
         if scope.type == "Switch":
             if scope.bodyStart.file == data.rawTokens[0].file or scope.bodyStart.file.replace("\\", "/").startswith("generated/"):
                 check_default(scope, sources)
+                check_enum_switch(scope, sources)
             continue
         parent = scope.nestedIn
         if scope.type != "Else" or not parent or parent.type != "Else":

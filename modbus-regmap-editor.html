@@ -1252,7 +1252,7 @@ void modbus_user_device_mode_updated(modbus_reg_update_source_t source)
 <p>これは値変化だけの通知ではなく、正常な更新操作の成立通知です。同値write／setでも通知します。保存要通知は保存対象の値変化を扱うため、更新コールバックとは目的が異なります。</p>
 <p>通知はparser／setterの呼出し元で同期実行します。時間のかかる処理は、上の例のようにフラグやキューへ渡して進められます。同じ項目のsetterをその通知内で再び呼ぶと再通知へ入るため、循環しない呼出し関係にします。通信設定変更や再起動は、物理送信の完了条件も利用側で管理します。</p>
 <h3>5.7 保存用スナップショットを回収する</h3>
-<p><code>modbus_reg_nvm_slave.h/.c</code>に以下を生成します。</p>
+<p><code>modbus_reg_nvm_slave.h</code> と <code>modbus_slave.c</code>に以下を生成します。</p>
 <table>
 <thead>
 <tr>
@@ -1529,7 +1529,7 @@ if (get_device_name_copy(name_copy, sizeof(name_copy)) != 0)
 <h3>6.4 ビット定義</h3>
 <p>「ビット定義」タブで定義ID・表示名・16/32ビット幅と各ビットの番号・識別名・表示名を登録します。maskは番号から表示します。レジスタの詳細で値の指定を「ビット定義」にし、定義と初期値を選択します。初期値のチェックとhex入力は連動し、未定義ビットもhexから指定できます。</p>
 <p>JSONは<code>bitsetDefs: [{id, label, width, bits: [{bit, id, label}]}]</code>と、各レジスタの<code>valueDomain: {kind: &quot;bitset&quot;, bitsetId, default}</code>で表します。配列長1の<code>uint16_t</code>／<code>uint32_t</code>へ同じ幅の定義を割り当てます。通信・RAM・NVMでは、指定した幅の整数として全ビットを扱います。</p>
-<p><code>modbus_reg_bits_slave.h</code>へ共通の<code>modbus_bit_state_t</code>（<code>MODBUS_BIT_OFF</code>／<code>MODBUS_BIT_ON</code>）、<code>&lt;定義ID&gt;_bits_t</code>構造体と<code>&lt;定義ID&gt;_&lt;識別名&gt;_MASK</code>の大文字定数を生成します。構造体の各フィールドは<code>modbus_bit_state_t</code>です。実装とAPI宣言は<code>modbus_reg_access_slave.c/.h</code>に置きます。</p>
+<p><code>modbus_reg_bits_slave.h</code>へ共通の<code>modbus_bit_state_t</code>（<code>MODBUS_BIT_OFF</code>／<code>MODBUS_BIT_ON</code>）、<code>&lt;定義ID&gt;_bits_t</code>構造体と<code>&lt;定義ID&gt;_&lt;識別名&gt;_MASK</code>の大文字定数を生成します。構造体の各フィールドは<code>modbus_bit_state_t</code>です。実装とAPI宣言は<code>modbus_reg_access_slave.h</code> と <code>modbus_slave.c</code>に置きます。</p>
 <table>
 <thead>
 <tr>
@@ -1650,39 +1650,43 @@ modbus_write_result_t modbus_user_group_validate_alarms(
 </thead>
 <tbody>
 <tr>
-<td><code>modbus_reg_map_slave.c/.h</code></td>
-<td>現在値とDefault・値域・保存配置、公開の配列長／NVM定数</td>
+<td><code>modbus_slave.c</code></td>
+<td>レジスタの記憶領域と全機能の実装</td>
+</tr>
+<tr>
+<td><code>modbus_reg_map_slave.h</code></td>
+<td>公開の配列長／NVM定数</td>
 </tr>
 <tr>
 <td><code>modbus_reg_map_slave_internal.h</code></td>
-<td>生成実装用のレジスタ表とRAM参照</td>
+<td>生成実装用のレジスタ表と添字</td>
 </tr>
 <tr>
 <td><code>modbus_reg_idx_slave.h</code></td>
 <td>項目indexと配列要素index</td>
 </tr>
 <tr>
-<td><code>modbus_reg_access_slave.c/.h</code></td>
+<td><code>modbus_reg_access_slave.h</code></td>
 <td>型付きgetter／setter、値域・Default取得、文字列コピー、ビット操作</td>
 </tr>
 <tr>
-<td><code>modbus_reg_update_notify_slave.c/.h</code></td>
+<td><code>modbus_reg_update_notify_slave.h</code></td>
 <td>更新通知の宣言と振分け</td>
 </tr>
 <tr>
-<td><code>modbus_reg_write_guard_slave.c/.h</code></td>
+<td><code>modbus_reg_write_guard_slave.h</code></td>
 <td>BUSY問い合わせ、単項目・グループ検証の宣言と専用型</td>
 </tr>
 <tr>
-<td><code>modbus_reg_nvm_slave.c/.h</code></td>
+<td><code>modbus_reg_nvm_slave.h</code></td>
 <td>Default、部分初期化、保存要通知、回収・復元</td>
 </tr>
 <tr>
-<td><code>modbus_parser.c/.h</code></td>
+<td><code>modbus_parser.h</code></td>
 <td>RTUフレームの解析・検証・RAM反映・応答生成</td>
 </tr>
 <tr>
-<td><code>modbus_reg_enums_slave.c/.h</code></td>
+<td><code>modbus_reg_enums_slave.h</code></td>
 <td>レジスタに割り当てた列挙型・定数と変換実装</td>
 </tr>
 <tr>
@@ -1695,6 +1699,7 @@ modbus_write_result_t modbus_user_group_validate_alarms(
 </tr>
 </tbody>
 </table>
+<p>C のコンパイル対象は <code>modbus_slave.c</code> だけです。旧版の7本（<code>modbus_parser.c</code> と <code>modbus_reg_{map,access,enums,nvm,update_notify,write_guard}_slave.c</code>）から移行する場合は、旧生成物を退避してビルド対象から外し、手書きのコールバックは維持します。フォルダー出力で旧ファイルが残る場合も、重複してリンクしないようにしてください。</p>
 <p>生成一式を揃えて組み込み、手書きは公開ヘッダーを参照します。製品側で有効にした外部コールバックには、宣言に対応する実装を用意します。</p>
 <h2 id="readme-section-7" tabindex="-1">7. 開発・検証</h2>
 <p><a href="https://github.com/prevalmam/modbus-slave-regmap-generator/tree/main/src/editor/" target="_blank" rel="noopener noreferrer">TypeScriptとHTMLひな型</a>を編集し、Node.jsとnpmで配布HTMLを更新します。</p>
@@ -1826,6 +1831,10 @@ node tools/check-html.cjs product.html --compare before.html --out-dir generated
 <td>使用しない</td>
 </tr>
 <tr>
+<td><code>continue</code>文</td>
+<td>使用しない</td>
+</tr>
+<tr>
 <td>制御構造のネスト</td>
 <td>関数内で最大3段とする（生成器独自の上限）</td>
 </tr>
@@ -1843,11 +1852,15 @@ node tools/check-html.cjs product.html --compare before.html --out-dir generated
 </tr>
 <tr>
 <td><code>switch</code>文</td>
-<td><code>default</code> を置く</td>
+<td><code>default</code> を設け、<code>case</code> から独立させる</td>
+</tr>
+<tr>
+<td>列挙型の分岐</td>
+<td>全列挙子を名前で明示する。同じ処理の <code>case</code> はまとめられる</td>
 </tr>
 <tr>
 <td>処理しない分岐</td>
-<td>最終の <code>else</code> や <code>default</code> に <code>/* @no_action */</code> と明記する</td>
+<td>最終の <code>else</code>、<code>default</code>、列挙型の <code>case</code> に <code>/* @no_action */</code> と明記する</td>
 </tr>
 </tbody>
 </table>
@@ -1862,7 +1875,7 @@ node tools/check-html.cjs product.html --compare before.html --out-dir generated
     <div class="decision-list">
       <div class="toolbar">
         <h2 id="decision-list-title">規則別の設計判断 <span class="mono" id="decision-count"></span></h2>
-        <small><code id="decision-standard"></code>（MISRA Consortium）</small>
+        <small><code id="decision-standard"></code>（MISRA Consortium）・生成器独自基準</small>
       </div>
       <div class="table-wrap" role="region" aria-labelledby="decision-list-title">
         <table id="decision-rules" data-table-type="record" aria-label="規則別の設計判断">
@@ -2312,6 +2325,62 @@ node tools/check-html.cjs product.html --out-dir generated</code></pre>
     "design_acceptance": "設計上の許容",
     "tool_false_positive": "解析ツールの誤検知"
   },
+  "generator_rules": [
+    {
+      "rule": "SIZE-01",
+      "category": "design_acceptance",
+      "target": "更新通知",
+      "design": "各項目の通知判定を並べる",
+      "reason": "書き込み範囲と通知先を一覧で照合できるため",
+      "scenarios": [
+        {
+          "id": "notify_independent",
+          "title": "通知判定が互いに独立している場合",
+          "given": {
+            "text": "通信書き込みの更新通知関数が、文数50と認知的複雑度25の両方を超える。",
+            "facts": {
+              "function": "modbus_reg_update_notify_master_write",
+              "statements_gt": 50,
+              "cognitive_complexity_gt": 25
+            }
+          },
+          "when": {
+            "text": "各項目の全域が書き込み範囲に含まれるかを独立に判定し、該当する各項目の通知を定義順に1回ずつ呼ぶだけである。",
+            "facts": {
+              "independent_ordered_notifications_only": true
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "通知先と条件を一か所で照合できるため、一覧性を維持する。"
+          }
+        },
+        {
+          "id": "notify_dependency",
+          "title": "判定に依存関係や個別処理がある場合",
+          "given": {
+            "text": "通信書き込みの更新通知関数が、文数50と認知的複雑度25の両方を超える。",
+            "facts": {
+              "function": "modbus_reg_update_notify_master_write",
+              "statements_gt": 50,
+              "cognitive_complexity_gt": 25
+            }
+          },
+          "when": {
+            "text": "前の判定結果で次の通知先が変わる、または範囲判定と通知以外の個別処理がある。",
+            "facts": {
+              "independent_ordered_notifications_only": false
+            }
+          },
+          "then": {
+            "decision": "action_required",
+            "reason": "判定と処理の責務を見直す。"
+          }
+        }
+      ],
+      "note": "生成器独自のレビュー基準。clang-tidy の文数と認知的複雑度を使い、該当する関数の構造を確認する。"
+    }
+  ],
   "rules": [
     {
       "rule": "2.5",
@@ -2410,7 +2479,7 @@ node tools/check-html.cjs product.html --out-dir generated</code></pre>
     {
       "rule": "5.2",
       "category": "design_acceptance",
-      "target": "内部識別子",
+      "target": "識別子",
       "design": "入力した変数名を短縮せずに使う",
       "reason": "レジスタ定義と生成コードを照合しやすくするため",
       "scenarios": [
@@ -2453,9 +2522,93 @@ node tools/check-html.cjs product.html --out-dir generated</code></pre>
           "then": {
             "decision": "action_required"
           }
+        },
+        {
+          "id": "public_api_prefix_generated",
+          "title": "生成器が公開APIの識別に必要な文字数を提示できる場合",
+          "given": {
+            "text": "指摘された公開APIと別の公開APIが同じ翻訳単位で定義され、名前の先頭部分が一致する。",
+            "facts": {
+              "name_kind": "public_api",
+              "shared_prefix": true
+            }
+          },
+          "when": {
+            "text": "生成コード単体の解析で、公開ヘッダーの宣言と関数定義が対応し、生成一覧の必要先頭文字数が対象の組み合わせを区別できる。",
+            "facts": {
+              "analysis_scope": "generated_only",
+              "required_prefix_verified": true
+            }
+          },
+          "then": {
+            "decision": "accepted"
+          }
+        },
+        {
+          "id": "public_api_prefix_unconfirmed",
+          "title": "利用環境の確認が済んでいない場合",
+          "given": {
+            "text": "指摘された公開APIと別の公開APIが同じ翻訳単位で定義され、名前の先頭部分が一致する。",
+            "facts": {
+              "name_kind": "public_api",
+              "shared_prefix": true
+            }
+          },
+          "when": {
+            "text": "利用側のコンパイラまたはリンカで、名前を区別できるか未確認である。",
+            "facts": {
+              "analysis_scope": "integrated",
+              "distinguishable": "unknown"
+            }
+          },
+          "then": {
+            "decision": "review_required"
+          }
+        },
+        {
+          "id": "public_api_prefix_distinct",
+          "title": "利用環境で識別できる場合",
+          "given": {
+            "text": "指摘された公開APIと別の公開APIが同じ翻訳単位で定義され、名前の先頭部分が一致する。",
+            "facts": {
+              "name_kind": "public_api",
+              "shared_prefix": true
+            }
+          },
+          "when": {
+            "text": "コンパイラとリンカの双方で、対象の名前が別々に扱われることを確認した。",
+            "facts": {
+              "analysis_scope": "integrated",
+              "distinguishable": true
+            }
+          },
+          "then": {
+            "decision": "accepted"
+          }
+        },
+        {
+          "id": "public_api_prefix_collision",
+          "title": "利用環境で区別できない場合",
+          "given": {
+            "text": "指摘された公開APIと別の公開APIが同じ翻訳単位で定義され、名前の先頭部分が一致する。",
+            "facts": {
+              "name_kind": "public_api",
+              "shared_prefix": true
+            }
+          },
+          "when": {
+            "text": "コンパイラまたはリンカで対象の名前が同一と扱われる。",
+            "facts": {
+              "analysis_scope": "integrated",
+              "distinguishable": false
+            }
+          },
+          "then": {
+            "decision": "action_required"
+          }
         }
       ],
-      "note": "「C/H 一括生成」の「全ファイルの識別子」では、生成したC/H全体をスコープに関係なく、大文字と小文字を区別して集計します。先頭文字数は目安です。指摘された識別子の組み合わせを、実際のコンパイラの設定で確認してください。"
+      "note": "「C/H 一括生成」の「全ファイルの識別子」では、生成したC/H全体をスコープに関係なく、大文字と小文字を区別して集計します。先頭文字数は目安です。指摘された識別子の組み合わせを、利用側のコンパイラと、公開APIの場合はリンカの設定で確認してください。"
     },
     {
       "rule": "5.4",
@@ -3710,7 +3863,6 @@ static int handle_modbus_multi_write(uint16_t start_addr, uint16_t num_regs, con
 static int modbus_validate_crc(const uint8_t* frame, uint16_t length);
 
 static uint16_t modbus_append_crc(uint8_t* frame, uint16_t len_without_crc);
-int handle_modbus_read(uint8_t slave_addr, uint16_t start_addr, uint16_t num_regs);
 
 static const reg_table_entry_t *find_read_entry_at_address(uint16_t address,
                                                          uint16_t end_addr,
@@ -3722,7 +3874,6 @@ static const reg_table_entry_t *find_read_entry_at_address(uint16_t address,
 {
     uint16_t i;
     uint16_t remaining;
-    uint16_t total_regs;
     const reg_table_entry_t *entry;
     const reg_table_entry_t *found = (void *)0;
 
@@ -3737,19 +3888,20 @@ static const reg_table_entry_t *find_read_entry_at_address(uint16_t address,
         }
         entry = &g_reg_table_slave[i];
         ++i;
-        if ((entry->access == ACCESS_INTERNAL) ||
-            (entry->access == ACCESS_WRITE) ||
-            (entry->modbus_addr != address))
+        if ((entry->access != ACCESS_INTERNAL) &&
+            (entry->access != ACCESS_WRITE) &&
+            (entry->modbus_addr == address))
         {
-            continue;
-        }
-        total_regs = (uint16_t)(entry->size / MODBUS_REG_SIZE_BYTES);
-        if ((total_regs != 0U) &&
-            ((uint16_t)(address + total_regs) <= end_addr))
-        {
-            *cursor = i;
-            found = entry;
-            remaining = 0U;
+            uint16_t total_regs;
+
+            total_regs = (uint16_t)(entry->size / MODBUS_REG_SIZE_BYTES);
+            if ((total_regs != 0U) &&
+                ((uint16_t)(address + total_regs) <= end_addr))
+            {
+                *cursor = i;
+                found = entry;
+                remaining = 0U;
+            }
         }
     }
     return found;
@@ -3846,7 +3998,7 @@ static int append_read_entry(const reg_table_entry_t *entry, uint8_t *tx_buf, ui
     return result;
 }
 
-int handle_modbus_read(uint8_t slave_addr, uint16_t start_addr, uint16_t num_regs)
+static int handle_modbus_read(uint8_t slave_addr, uint16_t start_addr, uint16_t num_regs)
 {
     uint16_t end_addr;
     uint16_t expected;
@@ -4209,9 +4361,9 @@ const PARSER_SNAPSHOT_HELPERS = String.raw `static void snapshot_initialize(modb
 @INITIALIZE@
 }
 
-static void snapshot_set_after_pointer(modbus_reg_snapshot_t *snapshot,
-                                       uint16_t table_index,
-                                       const unsigned char *after_value)
+static void record_group_write(struct modbus_write_plan *plan,
+                               uint16_t table_index,
+                               const unsigned char *after_value)
 {
     switch (table_index)
     {
@@ -4257,11 +4409,127 @@ static uint16_t entry_register_count(const reg_table_entry_t *entry)
     return (uint16_t)(entry->size / MODBUS_REG_SIZE_BYTES);
 }
 
+static int decode_uint16_entry(const reg_table_entry_t *entry,
+                               const uint8_t *data,
+                               uint8_t *after_value)
+{
+    uint16_t i = 0U;
+    int result = 0;
+@if_uint16@    uint16_t min16;@end@
+    uint16_t max16;
+
+@if_uint16@    min16 = @min_uint16@;@end@
+    max16 = @max_uint16@;
+    while ((result == 0) && (i < entry->length))
+    {
+        uint16_t value16;
+
+        value16 = (uint16_t)(((uint16_t)data[i * 2U] << 8U) |
+                             (uint16_t)data[(i * 2U) + 1U]);
+        if (@if_uint16@(value16 < min16) || @end@(value16 > max16))
+        {
+            result = -1;
+        }
+        else
+        {
+            (void)memcpy(&after_value[i * sizeof(value16)],
+                         (unsigned char *)&value16, sizeof(value16));
+        }
+        ++i;
+    }
+    return result;
+}
+
+static int decode_uint32_entry(const reg_table_entry_t *entry,
+                               const uint8_t *data,
+                               uint8_t *after_value)
+{
+    uint16_t i = 0U;
+    int result = 0;
+@if_uint32@    uint32_t min32;@end@
+    uint32_t max32;
+
+@if_uint32@    min32 = @min_uint32@;@end@
+    max32 = @max_uint32@;
+    while ((result == 0) && (i < entry->length))
+    {
+        uint32_t value32;
+
+        value32 = ((uint32_t)data[i * 4U] << 24U) |
+                  ((uint32_t)data[(i * 4U) + 1U] << 16U) |
+                  ((uint32_t)data[(i * 4U) + 2U] << 8U) |
+                  (uint32_t)data[(i * 4U) + 3U];
+        if (@if_uint32@(value32 < min32) || @end@(value32 > max32))
+        {
+            result = -1;
+        }
+        else
+        {
+            (void)memcpy(&after_value[i * sizeof(value32)],
+                         (unsigned char *)&value32, sizeof(value32));
+        }
+        ++i;
+    }
+    return result;
+}
+
+static int decode_float_entry(const reg_table_entry_t *entry,
+                              const uint8_t *data,
+                              uint8_t *after_value)
+{
+    uint16_t i = 0U;
+    int result = 0;
+    float min_float;
+    float max_float;
+
+    min_float = @min_float@;
+    max_float = @max_float@;
+    while ((result == 0) && (i < entry->length))
+    {
+        uint32_t wire_bits;
+        float decoded;
+
+        wire_bits = ((uint32_t)data[i * 4U] << 24U) |
+                    ((uint32_t)data[(i * 4U) + 1U] << 16U) |
+                    ((uint32_t)data[(i * 4U) + 2U] << 8U) |
+                    (uint32_t)data[(i * 4U) + 3U];
+        (void)memcpy((unsigned char *)&decoded, (unsigned char *)&wire_bits, sizeof(decoded));
+        if (!((decoded >= min_float) &&
+              (decoded <= max_float)))
+        {
+            result = -1;
+        }
+        else
+        {
+            (void)memcpy(&after_value[i * sizeof(decoded)],
+                         (unsigned char *)&decoded, sizeof(decoded));
+        }
+        ++i;
+    }
+    return result;
+}
+
+static int decode_string_entry(const reg_table_entry_t *entry,
+                               const uint8_t *data,
+                               uint8_t *after_value)
+{
+    int result = 0;
+    if (modbus_string_field_is_valid(
+            (const char *)data, entry->size) == 0)
+    {
+        result = -1;
+    }
+    else
+    {
+        (void)memcpy(after_value, data, entry->size);
+    }
+    return result;
+}
+
 static int decode_entry_after_value(const reg_table_entry_t *entry,
                                     const uint8_t *data,
                                     uint8_t *after_value)
 {
-    uint16_t i = 0U;
     int result = 0;
 
     /* The generator assigns one min/max pair to all elements of each numeric entry. */
@@ -4269,105 +4537,25 @@ static int decode_entry_after_value(const reg_table_entry_t *entry,
     {
         case REG_TYPE_UINT16:
         case REG_TYPE_UINT16_ARRAY:
-        {
-@if_uint16@            uint16_t min16;@end@
-            uint16_t max16;
-
-@if_uint16@            min16 = @min_uint16@;@end@
-            max16 = @max_uint16@;
-            while ((result == 0) && (i < entry->length))
-            {
-                uint16_t value16;
-
-                value16 = (uint16_t)(((uint16_t)data[i * 2U] << 8U) |
-                                     (uint16_t)data[(i * 2U) + 1U]);
-                if (@if_uint16@(value16 < min16) || @end@(value16 > max16))
-                {
-                    result = -1;
-                }
-                else
-                {
-                    (void)memcpy(&after_value[i * sizeof(value16)],
-                                 (unsigned char *)&value16, sizeof(value16));
-                }
-                ++i;
-            }
+            result = decode_uint16_entry(entry, data, after_value);
             break;
-        }
 
         case REG_TYPE_UINT32:
         case REG_TYPE_UINT32_ARRAY:
-        {
-@if_uint32@            uint32_t min32;@end@
-            uint32_t max32;
-
-@if_uint32@            min32 = @min_uint32@;@end@
-            max32 = @max_uint32@;
-            while ((result == 0) && (i < entry->length))
-            {
-                uint32_t value32;
-
-                value32 = ((uint32_t)data[i * 4U] << 24U) |
-                          ((uint32_t)data[(i * 4U) + 1U] << 16U) |
-                          ((uint32_t)data[(i * 4U) + 2U] << 8U) |
-                          (uint32_t)data[(i * 4U) + 3U];
-                if (@if_uint32@(value32 < min32) || @end@(value32 > max32))
-                {
-                    result = -1;
-                }
-                else
-                {
-                    (void)memcpy(&after_value[i * sizeof(value32)],
-                                 (unsigned char *)&value32, sizeof(value32));
-                }
-                ++i;
-            }
+            result = decode_uint32_entry(entry, data, after_value);
             break;
-        }
 
         case REG_TYPE_FLOAT:
         case REG_TYPE_FLOAT_ARRAY:
-        {
-            float min_float;
-            float max_float;
-
-            min_float = @min_float@;
-            max_float = @max_float@;
-            while ((result == 0) && (i < entry->length))
-            {
-                uint32_t wire_bits;
-                float decoded;
-
-                wire_bits = ((uint32_t)data[i * 4U] << 24U) |
-                            ((uint32_t)data[(i * 4U) + 1U] << 16U) |
-                            ((uint32_t)data[(i * 4U) + 2U] << 8U) |
-                            (uint32_t)data[(i * 4U) + 3U];
-                (void)memcpy((unsigned char *)&decoded, (unsigned char *)&wire_bits, sizeof(decoded));
-                if (!((decoded >= min_float) &&
-                      (decoded <= max_float)))
-                {
-                    result = -1;
-                }
-                else
-                {
-                    (void)memcpy(&after_value[i * sizeof(decoded)],
-                                 (unsigned char *)&decoded, sizeof(decoded));
-                }
-                ++i;
-            }
+            result = decode_float_entry(entry, data, after_value);
             break;
-        }
 
         case REG_TYPE_STRING:
-            if (modbus_string_field_is_valid(
-                    (const char *)data, entry->size) == 0)
-            {
-                result = -1;
-            }
-            else
-            {
-                (void)memcpy(after_value, data, entry->size);
-            }
+            result = decode_string_entry(entry, data, after_value);
+            break;
+
+        case REG_TYPE_RESERVED:
+            result = -1;
             break;
 
         default:
@@ -4407,7 +4595,6 @@ static modbus_write_result_t run_user_write_check(
 @WRITE_CHECK_BODY@
 }
 
-@SNAPSHOT_HELPERS@
 struct modbus_write_plan
 {
     uint16_t start_addr;
@@ -4417,6 +4604,7 @@ struct modbus_write_plan
 @GROUP_FLAGS@
 };
 
+@SNAPSHOT_HELPERS@
 /* Check the whole range before decoding or invoking value checks. */
 static int check_write_range(struct modbus_write_plan *plan,
                              uint16_t start_addr,
@@ -4522,7 +4710,6 @@ static int prepare_write_values(@PLAN_QUALIFIER@struct modbus_write_plan *plan,
         if (result == 0)
         {
 @SNAPSHOT_SET@
-@GROUP_MEMBERS@
             expected = (uint16_t)(expected + entry_register_count(entry));
         }
     }
@@ -4693,11 +4880,9 @@ const ACCESS_ARRAY_C = String.raw `@BASE@ get_@NAME@(uint16_t index)
 }
 int set_@NAME@(uint16_t index, @BASE@ value)
 {
-    const @BASE@ min = g_mb_min_@POOL@[@SLOT@];
-    const @BASE@ max = g_mb_max_@POOL@[@SLOT@];
-    int result = 0;
+@BOUNDS@    int result = 0;
 
-    if ((index < @COUNT@U) && !((value < min) || (value > max)))
+    if (@VALID@)
     {
         @BASE@ * const ram = &g_mb_ram_@POOL@[@SLOT@];
         const @BASE@ current = ram[index];
@@ -4866,16 +5051,40 @@ function generateRegisterIndex(entries) {
 }
 const storageTypes = [...NUMERIC_TYPES, "string"];
 const storageSuffix = (type) => isOneOf(NUMERIC_TYPES, type) ? SCALAR_SUFFIX[type] : type;
+// Only explicitly supported storage families can produce unused case labels.
+const storageLabels = {
+    uint16_t: ["REG_TYPE_UINT16", "REG_TYPE_UINT16_ARRAY"],
+    uint32_t: ["REG_TYPE_UINT32", "REG_TYPE_UINT32_ARRAY"],
+    float: ["REG_TYPE_FLOAT", "REG_TYPE_FLOAT_ARRAY"],
+    string: ["REG_TYPE_STRING"]
+};
+// These two generated enums have simple comma-separated names. Reject an
+// unclassified addition rather than silently routing it to a no-action case.
+function requireEnumPolicy(header, type, classified) {
+    const declaration = [...header.matchAll(/typedef enum\s*\{([^{}]*)\}\s*(\w+);/g)]
+        .find(match => match[2] === type);
+    const names = declaration?.[1].split(",").map(name => name.trim()).filter(Boolean);
+    const expected = new Set(classified);
+    if (!names || expected.size !== classified.length || names.length !== expected.size ||
+        names.some(name => !expected.delete(name)) || expected.size) {
+        throw Error("Review enum switch policy for " + type);
+    }
+}
 // The table stores an element index, shared by RAM and its immutable value arrays.
 function generateStorage(entries) {
     const header = entries.filter(e => e.type !== "reserved").map(e => `#define ${e.slot} (${e.start}U)`);
     const source = [];
-    const bytes = [], reset = [];
+    const bytes = [], reset = [], resetLocals = [];
     const capacity = new Map();
+    const inactive = [];
+    requireEnumPolicy(REGMAP_INTERNAL_HEADER, "reg_type_t", [...storageTypes.flatMap(type => storageLabels[type]), "REG_TYPE_RESERVED"]);
     for (const type of storageTypes) {
         const members = entries.filter(e => e.type === type);
-        if (!members.length)
+        const labels = storageLabels[type];
+        if (!members.length) {
+            inactive.push(...labels);
             continue;
+        }
         const suffix = storageSuffix(type);
         const size = members.reduce((sum, e) => sum + e.count, 0);
         const fields = ["ram", "default", "min", "max"];
@@ -4884,20 +5093,21 @@ function generateStorage(entries) {
                 continue;
             const cType = type === "string" ? "char" : type;
             const declaration = `${field === "ram" ? "" : "const "}${cType} g_mb_${field}_${suffix}[${size}]`;
-            header.push(`extern ${declaration};`);
-            source.push(declaration + " = {");
+            // reset_entry always uses the defaults. Only numeric non-enum accessors
+            // also expose a default getter (including arrays and bit sets).
+            const localDefault = field === "default" && members.every(e => e.type === "string" || e.definition);
+            const array = localDefault ? resetLocals : source;
+            const indent = localDefault ? "    " : "";
+            array.push(indent + "static " + declaration + " = {");
             for (const entry of members) {
                 const key = field === "ram" ? "default" : field;
                 const init = isNumericEntry(entry)
                     ? Array(entry.count).fill(scalarLiteral(entry.type, entry[key])).join(", ")
                     : stringInitializer(String(entry.default), entry.count).slice(1, -1);
-                source.push(`    ${init}, /* ${field === "ram" ? "" : field + "_"}${entry.name} */`);
+                array.push(`${indent}    ${init}, /* ${field === "ram" ? "" : field + "_"}${entry.name} */`);
             }
-            source.push("};", "");
+            array.push(indent + "};", "");
         }
-        const labels = [C_TYPES[type]];
-        if (type !== "string")
-            labels.push(C_TYPES[type] + "_ARRAY");
         for (const label of labels)
             capacity.set(label, size);
         const cases = labels.map(label => "        case " + label + ":");
@@ -4919,10 +5129,11 @@ function generateStorage(entries) {
         }
     }
     const dispatch = (body, note) => ["    switch (entry->type)", "    {", ...body,
+        ...[...inactive, "REG_TYPE_RESERVED"].map(label => "        case " + label + ":"),
+        "            /* @no_action No storage for this entry. */", "            break;",
         "        default:", "            /* @no_action " + note + " */", "            break;", "    }"];
-    header.push("", "unsigned char *modbus_reg_bytes(const reg_table_entry_t *entry);");
-    source.push("unsigned char *modbus_reg_bytes(const reg_table_entry_t *entry)", "{", "    unsigned char *data = (void *)0;", "", ...dispatch(bytes, "Keep the null pointer for entries without storage."), "    return data;", "}");
-    return { header: header.join("\n"), source, reset: dispatch(reset, "Reserved entries have no storage.").join("\n") };
+    source.push("static unsigned char *modbus_reg_bytes(const reg_table_entry_t *entry)", "{", "    unsigned char *data = (void *)0;", "", ...dispatch(bytes, "Keep the null pointer for entries without storage."), "    return data;", "}");
+    return { header: header.join("\n"), source, reset: [...resetLocals, ...dispatch(reset, "Keep unknown types unchanged.")].join("\n") };
 }
 // Decoder and NVM validation also contain cases for types absent from a given project.
 function bindStorageBounds(template, entries) {
@@ -5104,15 +5315,38 @@ function generateBitsetTypes(definitions) {
     header.push("#endif", "");
     return { "modbus_reg_bits_slave.h": header.join("\n") };
 }
+function bitPacker(width) {
+    const type = `uint${width}_t`;
+    return `typedef struct
+{
+    ${type} value;
+    int valid;
+} bit_pack_${width}_t;
+
+static void pack_bit_${width}(bit_pack_${width}_t *work, modbus_bit_state_t state, ${type} mask)
+{
+    if (state == MODBUS_BIT_ON)
+    {
+        work->value = (${type})(work->value | mask);
+    }
+    else if (state == MODBUS_BIT_OFF)
+    {
+        /* @no_action The bit is already clear. */
+    }
+    else
+    {
+        work->valid = 0;
+    }
+}`;
+}
 function bitsetAccess(entry, definition) {
     const { name, type } = entry;
     const bitsType = definition.id + "_bits_t";
     const full = definition.bits.length === definition.width;
-    const first = definition.bits[0];
-    const initial = full
-        ? `(${type})((bits.${first.id} == MODBUS_BIT_ON) ? ${bitMaskName(definition, first)} : ${definition.width === 32 ? "0UL" : "0U"})`
-        : `(${type})(get_${name}() & (${type})~(${definition.bits.map(bit => bitMaskName(definition, bit)).join(" | ")}))`;
-    const remaining = full ? definition.bits.slice(1) : definition.bits;
+    const width = definition.width;
+    const mask = definition.bits.map(bit => bitMaskName(definition, bit)).join(" | ");
+    const packed = full ? "work.value" :
+        `(${type})((get_${name}() & (${type})~(${mask})) | work.value)`;
     const { POOL: pool, SET: set } = accessBindings(entry);
     const notify = entry.updateNotify ? `\n        modbus_reg_update_notify_internal_set(${indexMacro(entry)});` : "";
     const header = [`${type} get_${name}(void);`, `${type} get_${name}_default(void);`,
@@ -5151,17 +5385,12 @@ ${definition.bits.map(bit => `    bits.${bit.id} = ((raw & ${bitMaskName(definit
 int set_${name}_bits(${bitsType} bits)
 {
     int result = 0;
+    bit_pack_${width}_t work = { ${width === 32 ? "0UL" : "0U"}, 1 };
 
-    if (${definition.bits.map(bit => `((bits.${bit.id} == MODBUS_BIT_OFF) || (bits.${bit.id} == MODBUS_BIT_ON))`).join(" &&\n        ")})
+${definition.bits.map(bit => `    pack_bit_${width}(&work, bits.${bit.id}, ${bitMaskName(definition, bit)});`).join("\n")}
+    if (work.valid != 0)
     {
-        ${type} raw;
-
-        raw = ${initial};
-${remaining.map(bit => `        if (bits.${bit.id} == MODBUS_BIT_ON)
-        {
-            raw = (${type})(raw | ${bitMaskName(definition, bit)});
-        }`).join("\n")}
-        result = apply_${name}_bits_raw(raw);
+        result = apply_${name}_bits_raw(${packed});
     }
     return result;
 }
@@ -5198,6 +5427,23 @@ int set_${name}_${bit.id}(modbus_bit_state_t on)
     }
     return { header: header.join("\n") + "\n", source: source.join("\n\n") + "\n" };
 }
+function arraySetterChecks(entry) {
+    const unsignedMax = entry.type === "uint16_t" ? 65535 : entry.type === "uint32_t" ? 4294967295 : undefined;
+    const checkMin = unsignedMax === undefined || entry.min !== 0;
+    const checkMax = unsignedMax === undefined || entry.max !== unsignedMax;
+    const index = "index < " + entry.count + "U";
+    const bound = (name) => `    const ${entry.type} ${name} = g_mb_${name}_${storageSuffix(entry.type)}[${entry.slot}];\n`;
+    const bounds = (checkMin ? bound("min") : "") + (checkMax ? bound("max") : "");
+    // Keep the original rejection test for floats, including its NaN behavior.
+    let valid = index;
+    if (checkMin && checkMax)
+        valid = `(${index}) && !((value < min) || (value > max))`;
+    else if (checkMin)
+        valid = `(${index}) && (value >= min)`;
+    else if (checkMax)
+        valid = `(${index}) && (value <= max)`;
+    return { BOUNDS: bounds, VALID: valid };
+}
 function generateAccess(entries, owners) {
     const actual = entries.filter(entry => entry.type !== "reserved");
     const types = new Set(actual.map(entry => entry.type));
@@ -5220,6 +5466,10 @@ function generateAccess(entries, owners) {
                 BASE: type, POOL: SCALAR_SUFFIX[type], SET: "reg_slave_set_" + SCALAR_SUFFIX[type]
             }));
     }
+    for (const width of [16, 32]) {
+        if (actual.some(entry => entry.bitsetDefinition?.width === width))
+            source.push(bitPacker(width));
+    }
     source.push("/* Access function implementations */");
     for (const entry of actual) {
         const bindings = accessBindings(entry);
@@ -5239,7 +5489,7 @@ function generateAccess(entries, owners) {
         }
         else if (entry.array) {
             header.push(fillC(ACCESS_ARRAY_H, bindings));
-            source.push(fillC(ACCESS_ARRAY_C, bindings));
+            source.push(fillC(ACCESS_ARRAY_C, { ...bindings, ...arraySetterChecks(entry) }));
         }
         else {
             const masked = entry.type === "uint16_t" || entry.type === "uint32_t";
@@ -5482,21 +5732,15 @@ function generateParser(entries, groups) {
     for (const entry of snapshots) {
         const { name } = entry;
         init.push(`    snapshot->${name} = (const unsigned char *)&g_mb_ram_${storageSuffix(entry.type)}[${entry.slot}];`);
-        pointers.push(`        case ${indexMacro(entry)}:`, `            snapshot->${name} = after_value;`, "            break;");
+        pointers.push(`        case ${indexMacro(entry)}:`, `            plan->snapshot.${name} = after_value;`, `            plan->group_${entry.groupValidate}_affected = MB_TRUE;`, "            break;");
     }
-    const flags = [], clearFlags = [], members = [], validation = [];
+    const flags = [], clearFlags = [], validation = [];
     if (!groups.size)
         validation.push("    (void)plan;");
     for (const [group, groupEntries] of groups) {
         const flag = `group_${group}_affected`;
         flags.push(`    MB_BOOL ${flag};`);
         clearFlags.push(`    plan->${flag} = MB_FALSE;`);
-        const condition = groupEntries.map(entry => `(table_index == (uint16_t)${indexMacro(entry)})`).join(" || ");
-        if (condition)
-            members.push(`            if (${condition})
-            {
-                plan->${flag} = MB_TRUE;
-            }`);
         const affected = `plan->${flag} != MB_FALSE`;
         validation.push(validation.length ? `    if ((result == 0) && (${affected}))` : `    if (${affected})`, "    {");
         const after = "validation_copy";
@@ -5561,7 +5805,7 @@ ${indent}    modbus_user_group_validate_${group}(&${after}));`);
                 .replace("@INITIALIZE@", () => init.join("\n")).replace("@SET_POINTER@", () => pointers.join("\n"))] : [],
         "@SNAPSHOT_FIELD@": snapshots.length ? ["    modbus_reg_snapshot_t snapshot;"] : [],
         "@SNAPSHOT_INIT@": snapshots.length ? ["    snapshot_initialize(&plan->snapshot);"] : [],
-        "@SNAPSHOT_SET@": snapshots.length ? ["            snapshot_set_after_pointer(&plan->snapshot, table_index, after_value);"] : [],
+        "@SNAPSHOT_SET@": snapshots.length ? ["            record_group_write(plan, table_index, after_value);"] : [],
         "@LOAD_ENUM@": withEnums ? [`/* The candidate may start at any byte offset. */
 static uint16_t load_write_u16(const unsigned char *source)
 {
@@ -5572,10 +5816,10 @@ static uint16_t load_write_u16(const unsigned char *source)
 }
 `] : [],
         "@WRITE_CHECK_BODY@": writeBody,
-        "@GROUP_FLAGS@": flags, "@GROUP_INIT@": clearFlags, "@GROUP_MEMBERS@": members, "@GROUP_VALIDATE@": validation
+        "@GROUP_FLAGS@": flags, "@GROUP_INIT@": clearFlags, "@GROUP_VALIDATE@": validation
     };
     const atomic = PARSER_ATOMIC.split("\n").flatMap(line => blocks[line] ?? [line]).join("\n")
-        .replace("@PLAN_QUALIFIER@", snapshots.length || members.length ? "" : "const ");
+        .replace("@PLAN_QUALIFIER@", snapshots.length ? "" : "const ");
     return { "modbus_parser.h": PARSER_HEADER, "modbus_parser.c": PARSER_SOURCE
             .replace("@ENUM_INCLUDE@\n", withEnums ? ENUM_INTERNAL_INCLUDE + "\n" : "").replace("@ATOMIC@", () => atomic) };
 }
@@ -5611,6 +5855,31 @@ function generatedIdentifierStats(files) {
     }
     return { maxLength: longest.length, longest, requiredPrefix: required, pair };
 }
+// Keep each generator independent, then emit one translation unit with private storage.
+function assembleSlave(files) {
+    const includes = new Set();
+    const sections = [
+        ["map", "Register map and storage"],
+        ["enums", "Enumeration conversions"],
+        ["update_notify", "Update notifications"],
+        ["write_guard", "Write guards"],
+        ["access", "Register access"],
+        ["nvm", "Nonvolatile storage"],
+        ["parser", "Protocol parser"]
+    ].filter(([key]) => key !== "enums" || Object.hasOwn(files, "modbus_reg_enums_slave.c"))
+        .map(([key, title]) => {
+        const name = key === "parser" ? "modbus_parser.c" : `modbus_reg_${key}_slave.c`;
+        const body = files[name].replace(/^#include [^\n]+/gm, line => {
+            includes.add(line);
+            return "";
+        }).trim();
+        delete files[name];
+        return `/* --- ${title} --- */\n${body}`;
+    });
+    if (Object.keys(files).some(name => name.endsWith(".c")))
+        throw Error("Unassigned slave C source");
+    files["modbus_slave.c"] = [...includes, "", sections.join("\n\n"), ""].join("\n");
+}
 function generateModbusFiles(validated, owners) {
     const entries = generatorEntries(validated);
     const groups = new Map();
@@ -5638,6 +5907,7 @@ function generateModbusFiles(validated, owners) {
     for (const name of ["modbus_parser.c", "modbus_reg_nvm_slave.c"]) {
         files[name] = bindStorageBounds(files[name], entries);
     }
+    assembleSlave(files);
     for (const name of Object.keys(files)) {
         if (!files[name].endsWith("\n"))
             files[name] += "\n";
@@ -5776,6 +6046,9 @@ static uint8_t nvm_data_is_valid(const reg_table_entry_t *entry,
             valid = validate_string_data(entry, data);
             break;
 
+        case REG_TYPE_RESERVED:
+            /* @no_action Reserved entries have no stored value. */
+            break;
         default:
             /* @no_action Keep unsupported types invalid. */
             break;
@@ -5832,6 +6105,7 @@ modbus_nvm_restore_result_t modbus_reg_nvm_restore(
 
 #endif /* MODBUS_REG_NVM_SLAVE_H */
 `;
+    requireEnumPolicy(header, "modbus_reset_group_t", [...groups.map(group => "MODBUS_RESET_GROUP_" + group.id.toUpperCase()), "MODBUS_RESET_GROUP_COUNT"]);
     const members = groups.map(group => entries.filter(entry => entry.resetGroups.includes(group.id)));
     const declarations = members.map((items, i) => items.length ?
         `    static const uint16_t s_reset_group_${i}[] = {\n${items.map(entry => "        " + indexMacro(entry) + ",").join("\n")}\n    };\n` : "").join("\n");
@@ -5841,10 +6115,12 @@ modbus_nvm_restore_result_t modbus_reg_nvm_restore(
         break;`).join("\n");
     const withEnums = entries.some(entry => entry.definition);
     const enumValidation = withEnums ? `
-            if ((valid != 0U) && (entry->type == REG_TYPE_UINT16) && (entry->length == 1U)) {
-                (void)memcpy((unsigned char *)&raw, data, sizeof(raw));
-                valid = (uint8_t)modbus_reg_enum_wire_value_is_valid(i, raw);
-            }` : "";
+        if ((valid != 0U) && (entry->type == REG_TYPE_UINT16) && (entry->length == 1U)) {
+            uint16_t raw;
+
+            (void)memcpy((unsigned char *)&raw, data, sizeof(raw));
+            valid = (uint8_t)modbus_reg_enum_wire_value_is_valid(i, raw);
+        }` : "";
     const source = `#include "modbus_reg_nvm_slave.h"
 #include "modbus_reg_map_slave_internal.h"
 #include "modbus_reg_idx_slave.h"
@@ -5898,6 +6174,9 @@ ${groups.length ? `${declarations}    const uint16_t *indices;
 
     switch (group) {
 ${cases}
+    case MODBUS_RESET_GROUP_COUNT:
+        result = MODBUS_RESET_INVALID_GROUP;
+        break;
     default:
         result = MODBUS_RESET_INVALID_GROUP;
         break;
@@ -5945,6 +6224,28 @@ modbus_nvm_capture_result_t modbus_reg_nvm_capture_if_changed(
     return result;
 }
 
+static uint8_t nvm_restore_entry(uint16_t i, const uint8_t *src)
+{
+    uint8_t repaired = 0U;
+    const reg_table_entry_t *entry;
+
+    entry = &g_reg_table_slave[i];
+    if (nvm_entry_is_valid(entry) != 0U) {
+        uint8_t valid;
+        const uint8_t *data;
+
+        data = &src[entry->nvm_offset];
+        valid = nvm_data_is_valid(entry, data);${enumValidation}
+        if (valid != 0U) {
+            (void)memcpy(modbus_reg_bytes(entry), data, entry->size);
+        } else {
+            reset_entry(entry);
+            repaired = 1U;
+        }
+    }
+    return repaired;
+}
+
 modbus_nvm_restore_result_t modbus_reg_nvm_restore(
     const uint8_t *src, uint16_t size)
 {
@@ -5958,22 +6259,10 @@ modbus_nvm_restore_result_t modbus_reg_nvm_restore(
         result = MODBUS_NVM_RESTORE_STORAGE_ERROR;
     } else {
         uint16_t i;
-${withEnums ? "        uint16_t raw;\n" : ""}        uint8_t repaired = 0U;
-        uint8_t valid;
-        const reg_table_entry_t *entry;
-        const uint8_t *data;
+        uint8_t repaired = 0U;
 
         for (i = 0U; i < g_reg_table_slave_size; ++i) {
-            entry = &g_reg_table_slave[i];
-            if (nvm_entry_is_valid(entry) == 0U) {
-                continue;
-            }
-            data = &src[entry->nvm_offset];
-            valid = nvm_data_is_valid(entry, data);${enumValidation}
-            if (valid != 0U) {
-                (void)memcpy(modbus_reg_bytes(entry), data, entry->size);
-            } else {
-                reset_entry(entry);
+            if (nvm_restore_entry(i, src) != 0U) {
                 repaired = 1U;
             }
         }
@@ -8076,8 +8365,9 @@ window.TechnicalTable = (() => {
     parent.append(node);
     return node;
   }
+  const decisionRules = [...catalog.rules, ...catalog.generator_rules];
   const fallback = catalog.decisions[catalog.otherwise];
-  document.getElementById("decision-count").textContent = catalog.rules.length + "件";
+  document.getElementById("decision-count").textContent = decisionRules.length + "件";
   document.getElementById("decision-standard").textContent = catalog.standard;
   append(approval, "strong", "判定");
   approval.append("検討区分は規則ごとの論点を示します。個々の指摘はシナリオの条件に沿って判定します。該当するシナリオがない場合や、判断材料が不足する場合は「" + fallback + "」とします。");
@@ -8085,9 +8375,9 @@ window.TechnicalTable = (() => {
   append(approval, "strong", "承認");
   approval.append(catalog.approval);
 
-  for (const rule of catalog.rules) {
+  for (const rule of decisionRules) {
     const row = table.tBodies[0].insertRow();
-    const label = "Rule " + rule.rule;
+    const label = catalog.rules.includes(rule) ? "Rule " + rule.rule : rule.rule;
     for (const value of [label, catalog.categories[rule.category], rule.target, rule.design, rule.reason]) {
       const cell = row.insertCell();
       cell.dataset.source = value;

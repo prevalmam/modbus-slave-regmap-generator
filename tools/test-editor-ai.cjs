@@ -44,8 +44,7 @@ test("HTML checking works with only the standalone tool and HTML, leaving all in
   assert.equal(report.schemaVersion, 9);
   assert.deepEqual(report.errors, []);
   assert.deepEqual(report.warnings, []);
-  assert(report.generatedFiles.includes("modbus_parser.c"));
-  assert(report.generatedFiles.includes("modbus_reg_map_slave.c"));
+  assert.deepEqual(report.generatedFiles.filter(name => name.endsWith(".c")), ["modbus_slave.c"]);
   assert(report.elapsedMs >= 0);
   assert.equal(report.htmlSha256.length, 64);
   assert.deepEqual(fs.readdirSync(directory).sort(), ["check.cjs", "product.html"]);
@@ -114,7 +113,7 @@ test("warnings remain visible while valid definitions can generate", t => {
   assert.equal(status, 0);
   assert.equal(report.warnings.length, 1);
   assert.equal(report.errors.length, 0);
-  assert(fs.existsSync(path.join(report.outputDirectory, "modbus_reg_map_slave.c")));
+  assert(fs.existsSync(path.join(report.outputDirectory, "modbus_slave.c")));
 });
 
 test("comparison reports definition and generated-code changes, and preflights the comparison before writing", t => {
@@ -123,7 +122,7 @@ test("comparison reports definition and generated-code changes, and preflights t
   fs.writeFileSync(after, fixture(d => {d.project.registers[0].default = "2";}));
   const report = checkHtml(after, {compare: before});
   assert.deepEqual(report.comparison.definitionChanges, [{op: "replace", path: "/registers/0/valueDomain/default", before: 0, after: 2}]);
-  assert(report.comparison.changedFiles.includes("modbus_reg_map_slave.c"));
+  assert(report.comparison.changedFiles.includes("modbus_slave.c"));
   const labelBefore = path.join(directory, "label-before.html");
   fs.writeFileSync(labelBefore, fixture());
   fs.writeFileSync(after, fixture(d => {d.project.enums[0].label = "New label";}));

@@ -36,7 +36,7 @@ test("read-only and RAM-only entries can belong to reset groups", () => {
  const p = draft(); const row = p.registers[0];
  row.access = "RO"; row.nvmOffset = "-"; row.resetGroups = ["settings"];
  const {files} = generate(p);
- assert.ok(files["modbus_reg_nvm_slave.c"].includes("MODBUS_IDX_" + row.name));
+ assert.ok(files["modbus_slave.c"].includes("MODBUS_IDX_" + row.name));
 });
 test("NVM APIs reserve their identifiers", () => {
  for (const name of ["modbus_reg_nvm_restore", "MODBUS_RESET_GROUP_SETTINGS", "modbus_reset_result_t"]) {
@@ -44,7 +44,7 @@ test("NVM APIs reserve their identifiers", () => {
  }
 });
 test("reset and capture expose the agreed flag and ownership contract", () => {
- const {files} = generate(draft()); const c = files["modbus_reg_nvm_slave.c"];
+ const {files} = generate(draft()); const c = files["modbus_slave.c"];
  assert.match(c, /default:\s*result = MODBUS_RESET_INVALID_GROUP/);
  assert.match(c, /if \(result == MODBUS_RESET_OK\) \{[^]*?modbus_reg_nvm_mark_dirty\(\);\s*}\s*return result;/);
  assert.ok(c.indexOf("capacity <") < c.indexOf("s_nvm_dirty == 0U"));
@@ -55,7 +55,7 @@ test("reset and capture expose the agreed flag and ownership contract", () => {
  for (const text of Object.values(files)) { assert.ok(text.endsWith("\n")); assert.ok(!text.includes("\r")); assert.ok(!text.includes("NVM_Request_Write_Bytes")); }
 });
 test("atomic parser marks dirty only after complete validation and application", () => {
- const {files} = generate(draft()); const c = files["modbus_parser.c"];
+ const {files} = generate(draft()); const c = files["modbus_slave.c"];
  const body = require("./bitset-test-support.cjs").functionBody(c, "commit_write_values").body;
  assert.ok(body.includes("memcpy(ram, after_value,"));
  assert.ok(body.indexOf("modbus_reg_nvm_mark_dirty();") > body.lastIndexOf("memcpy(ram,"));
@@ -74,9 +74,9 @@ test("string, scalar, array, notify and guard outputs retain their contracts", (
  p.groupValidationDefs.push({id: "pair", label: "Pair"});
  p.registers[0].groupValidate = "pair";
  const {files} = generate(p);
- const access = files["modbus_reg_access_slave.c"], parser = files["modbus_parser.c"];
+ const access = files["modbus_slave.c"], parser = files["modbus_slave.c"].split("/* --- Protocol parser --- */")[1];
  assert.match(access, /write_nvm_if_used/);
- assert.match(files["modbus_reg_map_slave.c"], /modbus_string_field_is_valid/);
+ assert.match(files["modbus_slave.c"], /modbus_string_field_is_valid/);
  assert.match(files["modbus_reg_write_guard_slave.h"], /const char \*data/);
  assert.ok(parser.indexOf("modbus_send_write_multi_ack(") < parser.indexOf("modbus_reg_update_notify_master_write("));
  assert.match(parser, /modbus_write_guard_entry_is_busy/);
@@ -85,7 +85,7 @@ test("string, scalar, array, notify and guard outputs retain their contracts", (
 
 test("reset group arrays and write scratch stay static and private to their users", () => {
  const {files} = generate(draft());
- const nvm = files["modbus_reg_nvm_slave.c"], parser = files["modbus_parser.c"];
+ const nvm = files["modbus_slave.c"], parser = files["modbus_slave.c"].split("/* --- Protocol parser --- */")[1];
  const reset = nvm.match(/modbus_reset_result_t modbus_reg_reset_defaults\([^;]*?\n\{([\s\S]*?)^\}/m)[1];
  const arrays = /static const uint16_t s_reset_group_\d+\[\] = \{[^}]+\};/g;
  assert.ok(reset.match(arrays)?.length);
@@ -103,7 +103,7 @@ test("a project without reset groups emits no index arrays or references", () =>
  p.resetGroupDefs = [];
  for (const row of p.registers) row.resetGroups = [];
  const {files} = generate(p);
- const nvm = files["modbus_reg_nvm_slave.c"];
+ const nvm = files["modbus_slave.c"];
  assert.doesNotMatch(nvm, /\bs_reset_group_\d+\b/);
  const {body} = require("./bitset-test-support.cjs").functionBody(nvm, "modbus_reg_reset_defaults");
  assert.equal(body.trim(), "(void)group;\n    return MODBUS_RESET_INVALID_GROUP;");

@@ -1,0 +1,14 @@
+{
+  "id": "FLOW-006",
+  "name": "列挙型の全値を列挙子名で明示し、default を独立させる",
+  "engine": "cppcheck",
+  "severity": "error",
+  "allow_deviation": false,
+  "check": {
+    "enum_missing": "slave_flow-enumMissing",
+    "enum_label": "slave_flow-enumLabel",
+    "shared_default": "slave_flow-sharedDefault",
+    "enum_untagged": "slave_flow-enumUntagged",
+    "enum_conflict": "slave_flow-enumConflict"
+  }
+}

@@ -5,7 +5,7 @@ const vm = require("node:vm");
 const core = require("./editor-core.cjs");
 const inspection = core.inspectProject(core.sampleProject());
 assert.equal(inspection.errors.length, 0);
-const parser = core.generateModbusFiles(inspection.validated)["modbus_parser.c"];
+const parser = core.generateModbusFiles(inspection.validated)["modbus_slave.c"];
 
 function definition(name) {
   const match = new RegExp("(?:^|\\n)(?:static\\s+)?(?:void|int|uint16_t)\\s+" + name + "\\([^;{]*\\)\\s*\\{", "m").exec(parser);
@@ -42,9 +42,12 @@ function jsFunction(name, parameters) {
 
 const decoded = definition("decode_entry_after_value");
 function numericDecoder(kind) {
+  const name = "decode_" + kind.toLowerCase() + "_entry";
   const start = decoded.indexOf("case REG_TYPE_" + kind + "_ARRAY:");
-  assert.ok(start >= 0);
-  const code = decoded.slice(decoded.indexOf("{", start) + 1, decoded.indexOf("break;", start))
+  assert.ok(start >= 0 && decoded.slice(start, decoded.indexOf("break;", start)).includes(name + "("));
+  const fn = definition(name);
+  const code = fn.slice(fn.indexOf("{") + 1, fn.lastIndexOf("}"))
+    .replace("uint16_t i = 0U;", "").replace("int result = 0;", "").replace("return result;", "")
     .replace(/\b(?:uint16_t|uint32_t|float) (\w+);/g, "let $1;")
     .replace(new RegExp("g_mb_(min|max)_" + kind.toLowerCase() + "\\[entry->value_index\\]", "g"), "entry.$1_value")
     .replace("(void)memcpy((unsigned char *)&decoded, (unsigned char *)&wire_bits, sizeof(decoded));",
@@ -79,7 +82,7 @@ test("numeric arrays share one generated pair of bounds across every element", (
       min: 1, max: 9, default: 5, access: "RW", nvmOffset: "-"}));
   const result = core.inspectProject(project);
   assert.equal(result.errors.length, 0, JSON.stringify(result.errors));
-  const map = core.generateModbusFiles(result.validated)["modbus_reg_map_slave.c"];
+  const map = core.generateModbusFiles(result.validated)["modbus_slave.c"];
   for (const [i, row] of project.registers.entries()) {
     for (const prefix of ["min", "max"]) {
       const line = map.split("\n").find(s => s.includes("/* " + prefix + "_" + row.name + " */"));

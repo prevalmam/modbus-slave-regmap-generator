@@ -281,7 +281,6 @@ static int handle_modbus_multi_write(uint16_t start_addr, uint16_t num_regs, con
 static int modbus_validate_crc(const uint8_t* frame, uint16_t length);
 
 static uint16_t modbus_append_crc(uint8_t* frame, uint16_t len_without_crc);
-int handle_modbus_read(uint8_t slave_addr, uint16_t start_addr, uint16_t num_regs);
 
 static const reg_table_entry_t *find_read_entry_at_address(uint16_t address,
                                                          uint16_t end_addr,
@@ -293,7 +292,6 @@ static const reg_table_entry_t *find_read_entry_at_address(uint16_t address,
 {
     uint16_t i;
     uint16_t remaining;
-    uint16_t total_regs;
     const reg_table_entry_t *entry;
     const reg_table_entry_t *found = (void *)0;
 
@@ -308,19 +306,20 @@ static const reg_table_entry_t *find_read_entry_at_address(uint16_t address,
         }
         entry = &g_reg_table_slave[i];
         ++i;
-        if ((entry->access == ACCESS_INTERNAL) ||
-            (entry->access == ACCESS_WRITE) ||
-            (entry->modbus_addr != address))
+        if ((entry->access != ACCESS_INTERNAL) &&
+            (entry->access != ACCESS_WRITE) &&
+            (entry->modbus_addr == address))
         {
-            continue;
-        }
-        total_regs = (uint16_t)(entry->size / MODBUS_REG_SIZE_BYTES);
-        if ((total_regs != 0U) &&
-            ((uint16_t)(address + total_regs) <= end_addr))
-        {
-            *cursor = i;
-            found = entry;
-            remaining = 0U;
+            uint16_t total_regs;
+
+            total_regs = (uint16_t)(entry->size / MODBUS_REG_SIZE_BYTES);
+            if ((total_regs != 0U) &&
+                ((uint16_t)(address + total_regs) <= end_addr))
+            {
+                *cursor = i;
+                found = entry;
+                remaining = 0U;
+            }
         }
     }
     return found;
@@ -417,7 +416,7 @@ static int append_read_entry(const reg_table_entry_t *entry, uint8_t *tx_buf, ui
     return result;
 }
 
-int handle_modbus_read(uint8_t slave_addr, uint16_t start_addr, uint16_t num_regs)
+static int handle_modbus_read(uint8_t slave_addr, uint16_t start_addr, uint16_t num_regs)
 {
     uint16_t end_addr;
     uint16_t expected;
@@ -781,9 +780,9 @@ const PARSER_SNAPSHOT_HELPERS = String.raw`static void snapshot_initialize(modbu
 @INITIALIZE@
 }
 
-static void snapshot_set_after_pointer(modbus_reg_snapshot_t *snapshot,
-                                       uint16_t table_index,
-                                       const unsigned char *after_value)
+static void record_group_write(struct modbus_write_plan *plan,
+                               uint16_t table_index,
+                               const unsigned char *after_value)
 {
     switch (table_index)
     {
@@ -830,11 +829,127 @@ static uint16_t entry_register_count(const reg_table_entry_t *entry)
     return (uint16_t)(entry->size / MODBUS_REG_SIZE_BYTES);
 }
 
+static int decode_uint16_entry(const reg_table_entry_t *entry,
+                               const uint8_t *data,
+                               uint8_t *after_value)
+{
+    uint16_t i = 0U;
+    int result = 0;
+@if_uint16@    uint16_t min16;@end@
+    uint16_t max16;
+
+@if_uint16@    min16 = @min_uint16@;@end@
+    max16 = @max_uint16@;
+    while ((result == 0) && (i < entry->length))
+    {
+        uint16_t value16;
+
+        value16 = (uint16_t)(((uint16_t)data[i * 2U] << 8U) |
+                             (uint16_t)data[(i * 2U) + 1U]);
+        if (@if_uint16@(value16 < min16) || @end@(value16 > max16))
+        {
+            result = -1;
+        }
+        else
+        {
+            (void)memcpy(&after_value[i * sizeof(value16)],
+                         (unsigned char *)&value16, sizeof(value16));
+        }
+        ++i;
+    }
+    return result;
+}
+
+static int decode_uint32_entry(const reg_table_entry_t *entry,
+                               const uint8_t *data,
+                               uint8_t *after_value)
+{
+    uint16_t i = 0U;
+    int result = 0;
+@if_uint32@    uint32_t min32;@end@
+    uint32_t max32;
+
+@if_uint32@    min32 = @min_uint32@;@end@
+    max32 = @max_uint32@;
+    while ((result == 0) && (i < entry->length))
+    {
+        uint32_t value32;
+
+        value32 = ((uint32_t)data[i * 4U] << 24U) |
+                  ((uint32_t)data[(i * 4U) + 1U] << 16U) |
+                  ((uint32_t)data[(i * 4U) + 2U] << 8U) |
+                  (uint32_t)data[(i * 4U) + 3U];
+        if (@if_uint32@(value32 < min32) || @end@(value32 > max32))
+        {
+            result = -1;
+        }
+        else
+        {
+            (void)memcpy(&after_value[i * sizeof(value32)],
+                         (unsigned char *)&value32, sizeof(value32));
+        }
+        ++i;
+    }
+    return result;
+}
+
+static int decode_float_entry(const reg_table_entry_t *entry,
+                              const uint8_t *data,
+                              uint8_t *after_value)
+{
+    uint16_t i = 0U;
+    int result = 0;
+    float min_float;
+    float max_float;
+
+    min_float = @min_float@;
+    max_float = @max_float@;
+    while ((result == 0) && (i < entry->length))
+    {
+        uint32_t wire_bits;
+        float decoded;
+
+        wire_bits = ((uint32_t)data[i * 4U] << 24U) |
+                    ((uint32_t)data[(i * 4U) + 1U] << 16U) |
+                    ((uint32_t)data[(i * 4U) + 2U] << 8U) |
+                    (uint32_t)data[(i * 4U) + 3U];
+        (void)memcpy((unsigned char *)&decoded, (unsigned char *)&wire_bits, sizeof(decoded));
+        if (!((decoded >= min_float) &&
+              (decoded <= max_float)))
+        {
+            result = -1;
+        }
+        else
+        {
+            (void)memcpy(&after_value[i * sizeof(decoded)],
+                         (unsigned char *)&decoded, sizeof(decoded));
+        }
+        ++i;
+    }
+    return result;
+}
+
+static int decode_string_entry(const reg_table_entry_t *entry,
+                               const uint8_t *data,
+                               uint8_t *after_value)
+{
+    int result = 0;
+    if (modbus_string_field_is_valid(
+            (const char *)data, entry->size) == 0)
+    {
+        result = -1;
+    }
+    else
+    {
+        (void)memcpy(after_value, data, entry->size);
+    }
+    return result;
+}
+
 static int decode_entry_after_value(const reg_table_entry_t *entry,
                                     const uint8_t *data,
                                     uint8_t *after_value)
 {
-    uint16_t i = 0U;
     int result = 0;
 
     /* The generator assigns one min/max pair to all elements of each numeric entry. */
@@ -842,105 +957,25 @@ static int decode_entry_after_value(const reg_table_entry_t *entry,
     {
         case REG_TYPE_UINT16:
         case REG_TYPE_UINT16_ARRAY:
-        {
-@if_uint16@            uint16_t min16;@end@
-            uint16_t max16;
-
-@if_uint16@            min16 = @min_uint16@;@end@
-            max16 = @max_uint16@;
-            while ((result == 0) && (i < entry->length))
-            {
-                uint16_t value16;
-
-                value16 = (uint16_t)(((uint16_t)data[i * 2U] << 8U) |
-                                     (uint16_t)data[(i * 2U) + 1U]);
-                if (@if_uint16@(value16 < min16) || @end@(value16 > max16))
-                {
-                    result = -1;
-                }
-                else
-                {
-                    (void)memcpy(&after_value[i * sizeof(value16)],
-                                 (unsigned char *)&value16, sizeof(value16));
-                }
-                ++i;
-            }
+            result = decode_uint16_entry(entry, data, after_value);
             break;
-        }
 
         case REG_TYPE_UINT32:
         case REG_TYPE_UINT32_ARRAY:
-        {
-@if_uint32@            uint32_t min32;@end@
-            uint32_t max32;
-
-@if_uint32@            min32 = @min_uint32@;@end@
-            max32 = @max_uint32@;
-            while ((result == 0) && (i < entry->length))
-            {
-                uint32_t value32;
-
-                value32 = ((uint32_t)data[i * 4U] << 24U) |
-                          ((uint32_t)data[(i * 4U) + 1U] << 16U) |
-                          ((uint32_t)data[(i * 4U) + 2U] << 8U) |
-                          (uint32_t)data[(i * 4U) + 3U];
-                if (@if_uint32@(value32 < min32) || @end@(value32 > max32))
-                {
-                    result = -1;
-                }
-                else
-                {
-                    (void)memcpy(&after_value[i * sizeof(value32)],
-                                 (unsigned char *)&value32, sizeof(value32));
-                }
-                ++i;
-            }
+            result = decode_uint32_entry(entry, data, after_value);
             break;
-        }
 
         case REG_TYPE_FLOAT:
         case REG_TYPE_FLOAT_ARRAY:
-        {
-            float min_float;
-            float max_float;
-
-            min_float = @min_float@;
-            max_float = @max_float@;
-            while ((result == 0) && (i < entry->length))
-            {
-                uint32_t wire_bits;
-                float decoded;
-
-                wire_bits = ((uint32_t)data[i * 4U] << 24U) |
-                            ((uint32_t)data[(i * 4U) + 1U] << 16U) |
-                            ((uint32_t)data[(i * 4U) + 2U] << 8U) |
-                            (uint32_t)data[(i * 4U) + 3U];
-                (void)memcpy((unsigned char *)&decoded, (unsigned char *)&wire_bits, sizeof(decoded));
-                if (!((decoded >= min_float) &&
-                      (decoded <= max_float)))
-                {
-                    result = -1;
-                }
-                else
-                {
-                    (void)memcpy(&after_value[i * sizeof(decoded)],
-                                 (unsigned char *)&decoded, sizeof(decoded));
-                }
-                ++i;
-            }
+            result = decode_float_entry(entry, data, after_value);
             break;
-        }
 
         case REG_TYPE_STRING:
-            if (modbus_string_field_is_valid(
-                    (const char *)data, entry->size) == 0)
-            {
-                result = -1;
-            }
-            else
-            {
-                (void)memcpy(after_value, data, entry->size);
-            }
+            result = decode_string_entry(entry, data, after_value);
+            break;
+
+        case REG_TYPE_RESERVED:
+            result = -1;
             break;
 
         default:
@@ -980,7 +1015,6 @@ static modbus_write_result_t run_user_write_check(
 @WRITE_CHECK_BODY@
 }
 
-@SNAPSHOT_HELPERS@
 struct modbus_write_plan
 {
     uint16_t start_addr;
@@ -990,6 +1024,7 @@ struct modbus_write_plan
 @GROUP_FLAGS@
 };
 
+@SNAPSHOT_HELPERS@
 /* Check the whole range before decoding or invoking value checks. */
 static int check_write_range(struct modbus_write_plan *plan,
                              uint16_t start_addr,
@@ -1095,7 +1130,6 @@ static int prepare_write_values(@PLAN_QUALIFIER@struct modbus_write_plan *plan,
         if (result == 0)
         {
 @SNAPSHOT_SET@
-@GROUP_MEMBERS@
             expected = (uint16_t)(expected + entry_register_count(entry));
         }
     }
@@ -1275,11 +1309,9 @@ const ACCESS_ARRAY_C = String.raw`@BASE@ get_@NAME@(uint16_t index)
 }
 int set_@NAME@(uint16_t index, @BASE@ value)
 {
-    const @BASE@ min = g_mb_min_@POOL@[@SLOT@];
-    const @BASE@ max = g_mb_max_@POOL@[@SLOT@];
-    int result = 0;
+@BOUNDS@    int result = 0;
 
-    if ((index < @COUNT@U) && !((value < min) || (value > max)))
+    if (@VALID@)
     {
         @BASE@ * const ram = &g_mb_ram_@POOL@[@SLOT@];
         const @BASE@ current = ram[index];

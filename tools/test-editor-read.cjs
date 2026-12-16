@@ -9,7 +9,7 @@ function fixture(rows, reorder = table => table) {
   project.registers = rows;
   const inspection = core.inspectProject(project);
   assert.equal(inspection.errors.length, 0, JSON.stringify(inspection.errors));
-  const source = core.generateModbusFiles(inspection.validated)["modbus_parser.c"];
+  const source = core.generateModbusFiles(inspection.validated)["modbus_slave.c"];
   const table = core.generatorEntries(inspection.validated).map(entry => {
     const ram = new Uint8Array(entry.bytes), view = new DataView(ram.buffer);
     for (let i = 0; i < entry.count; i++) {
@@ -171,4 +171,17 @@ test("an unknown type or missing backing storage suppresses the whole normal res
     assert.equal(f.read(1, 10, 2), -1);
     assert.deepEqual(f.sent, []);
   }
+});
+
+test("read lookup skips internal and write-only entries before the requested address", () => {
+  const f = fixture([row("-", "private", {access: "-"}), row(1, "write_only", {access: "WO"}), row(0, "target")]);
+  assert.equal(f.read(7, 0, 1), 0);
+  assert.deepEqual(f.selected, ["target"]);
+  assert.deepEqual(f.sent, [response(7, [0x12, 0x34])]);
+});
+
+test("the read handler stays private to the parser", () => {
+  const {source} = fixture([row(0, "word")]);
+  assert.match(source, /^static int handle_modbus_read\([^;{}]*\)\s*\{/m);
+  assert.doesNotMatch(source, /^int handle_modbus_read\(/m);
 });

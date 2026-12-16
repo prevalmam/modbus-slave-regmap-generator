@@ -902,7 +902,7 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
     <div class="decision-list">
       <div class="toolbar">
         <h2 id="decision-list-title">規則別の設計判断 <span class="mono" id="decision-count"></span></h2>
-        <small><code id="decision-standard"></code>（MISRA Consortium）</small>
+        <small><code id="decision-standard"></code>（MISRA Consortium）・生成器独自基準</small>
       </div>
       <div class="table-wrap" role="region" aria-labelledby="decision-list-title">
         <table id="decision-rules" data-table-type="record" aria-label="規則別の設計判断">
@@ -1145,6 +1145,62 @@ node tools/check-html.cjs product.html --out-dir generated</code></pre>
     "design_acceptance": "設計上の許容",
     "tool_false_positive": "解析ツールの誤検知"
   },
+  "generator_rules": [
+    {
+      "rule": "SIZE-01",
+      "category": "design_acceptance",
+      "target": "更新通知",
+      "design": "各項目の通知判定を並べる",
+      "reason": "書き込み範囲と通知先を一覧で照合できるため",
+      "scenarios": [
+        {
+          "id": "notify_independent",
+          "title": "通知判定が互いに独立している場合",
+          "given": {
+            "text": "通信書き込みの更新通知関数が、文数50と認知的複雑度25の両方を超える。",
+            "facts": {
+              "function": "modbus_reg_update_notify_master_write",
+              "statements_gt": 50,
+              "cognitive_complexity_gt": 25
+            }
+          },
+          "when": {
+            "text": "各項目の全域が書き込み範囲に含まれるかを独立に判定し、該当する各項目の通知を定義順に1回ずつ呼ぶだけである。",
+            "facts": {
+              "independent_ordered_notifications_only": true
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "通知先と条件を一か所で照合できるため、一覧性を維持する。"
+          }
+        },
+        {
+          "id": "notify_dependency",
+          "title": "判定に依存関係や個別処理がある場合",
+          "given": {
+            "text": "通信書き込みの更新通知関数が、文数50と認知的複雑度25の両方を超える。",
+            "facts": {
+              "function": "modbus_reg_update_notify_master_write",
+              "statements_gt": 50,
+              "cognitive_complexity_gt": 25
+            }
+          },
+          "when": {
+            "text": "前の判定結果で次の通知先が変わる、または範囲判定と通知以外の個別処理がある。",
+            "facts": {
+              "independent_ordered_notifications_only": false
+            }
+          },
+          "then": {
+            "decision": "action_required",
+            "reason": "判定と処理の責務を見直す。"
+          }
+        }
+      ],
+      "note": "生成器独自のレビュー基準。clang-tidy の文数と認知的複雑度を使い、該当する関数の構造を確認する。"
+    }
+  ],
   "rules": [
     {
       "rule": "2.5",
@@ -1243,7 +1299,7 @@ node tools/check-html.cjs product.html --out-dir generated</code></pre>
     {
       "rule": "5.2",
       "category": "design_acceptance",
-      "target": "内部識別子",
+      "target": "識別子",
       "design": "入力した変数名を短縮せずに使う",
       "reason": "レジスタ定義と生成コードを照合しやすくするため",
       "scenarios": [
@@ -1286,9 +1342,93 @@ node tools/check-html.cjs product.html --out-dir generated</code></pre>
           "then": {
             "decision": "action_required"
           }
+        },
+        {
+          "id": "public_api_prefix_generated",
+          "title": "生成器が公開APIの識別に必要な文字数を提示できる場合",
+          "given": {
+            "text": "指摘された公開APIと別の公開APIが同じ翻訳単位で定義され、名前の先頭部分が一致する。",
+            "facts": {
+              "name_kind": "public_api",
+              "shared_prefix": true
+            }
+          },
+          "when": {
+            "text": "生成コード単体の解析で、公開ヘッダーの宣言と関数定義が対応し、生成一覧の必要先頭文字数が対象の組み合わせを区別できる。",
+            "facts": {
+              "analysis_scope": "generated_only",
+              "required_prefix_verified": true
+            }
+          },
+          "then": {
+            "decision": "accepted"
+          }
+        },
+        {
+          "id": "public_api_prefix_unconfirmed",
+          "title": "利用環境の確認が済んでいない場合",
+          "given": {
+            "text": "指摘された公開APIと別の公開APIが同じ翻訳単位で定義され、名前の先頭部分が一致する。",
+            "facts": {
+              "name_kind": "public_api",
+              "shared_prefix": true
+            }
+          },
+          "when": {
+            "text": "利用側のコンパイラまたはリンカで、名前を区別できるか未確認である。",
+            "facts": {
+              "analysis_scope": "integrated",
+              "distinguishable": "unknown"
+            }
+          },
+          "then": {
+            "decision": "review_required"
+          }
+        },
+        {
+          "id": "public_api_prefix_distinct",
+          "title": "利用環境で識別できる場合",
+          "given": {
+            "text": "指摘された公開APIと別の公開APIが同じ翻訳単位で定義され、名前の先頭部分が一致する。",
+            "facts": {
+              "name_kind": "public_api",
+              "shared_prefix": true
+            }
+          },
+          "when": {
+            "text": "コンパイラとリンカの双方で、対象の名前が別々に扱われることを確認した。",
+            "facts": {
+              "analysis_scope": "integrated",
+              "distinguishable": true
+            }
+          },
+          "then": {
+            "decision": "accepted"
+          }
+        },
+        {
+          "id": "public_api_prefix_collision",
+          "title": "利用環境で区別できない場合",
+          "given": {
+            "text": "指摘された公開APIと別の公開APIが同じ翻訳単位で定義され、名前の先頭部分が一致する。",
+            "facts": {
+              "name_kind": "public_api",
+              "shared_prefix": true
+            }
+          },
+          "when": {
+            "text": "コンパイラまたはリンカで対象の名前が同一と扱われる。",
+            "facts": {
+              "analysis_scope": "integrated",
+              "distinguishable": false
+            }
+          },
+          "then": {
+            "decision": "action_required"
+          }
         }
       ],
-      "note": "「C/H 一括生成」の「全ファイルの識別子」では、生成したC/H全体をスコープに関係なく、大文字と小文字を区別して集計します。先頭文字数は目安です。指摘された識別子の組み合わせを、実際のコンパイラの設定で確認してください。"
+      "note": "「C/H 一括生成」の「全ファイルの識別子」では、生成したC/H全体をスコープに関係なく、大文字と小文字を区別して集計します。先頭文字数は目安です。指摘された識別子の組み合わせを、利用側のコンパイラと、公開APIの場合はリンカの設定で確認してください。"
     },
     {
       "rule": "5.4",
@@ -1649,8 +1789,9 @@ window.TechnicalTable = (() => {
     parent.append(node);
     return node;
   }
+  const decisionRules = [...catalog.rules, ...catalog.generator_rules];
   const fallback = catalog.decisions[catalog.otherwise];
-  document.getElementById("decision-count").textContent = catalog.rules.length + "件";
+  document.getElementById("decision-count").textContent = decisionRules.length + "件";
   document.getElementById("decision-standard").textContent = catalog.standard;
   append(approval, "strong", "判定");
   approval.append("検討区分は規則ごとの論点を示します。個々の指摘はシナリオの条件に沿って判定します。該当するシナリオがない場合や、判断材料が不足する場合は「" + fallback + "」とします。");
@@ -1658,9 +1799,9 @@ window.TechnicalTable = (() => {
   append(approval, "strong", "承認");
   approval.append(catalog.approval);
 
-  for (const rule of catalog.rules) {
+  for (const rule of decisionRules) {
     const row = table.tBodies[0].insertRow();
-    const label = "Rule " + rule.rule;
+    const label = catalog.rules.includes(rule) ? "Rule " + rule.rule : rule.rule;
     for (const value of [label, catalog.categories[rule.category], rule.target, rule.design, rule.reason]) {
       const cell = row.insertCell();
       cell.dataset.source = value;

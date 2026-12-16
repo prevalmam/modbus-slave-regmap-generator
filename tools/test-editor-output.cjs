@@ -121,7 +121,7 @@ test("an empty destination counts the manifest and every payload as new", async 
 
 test("all conflicts stop before the first write, including late conflicts and damaged metadata", async () => {
   const {files} = await create();
-  for (const values of [{"modbus_parser.c":"manual"}, {...files,[manifest]:"{}"},
+  for (const values of [{"modbus_slave.c":"manual"}, {...files,[manifest]:"{}"},
     {...files,[manifest]:files[manifest]+" "}, {...files,[decisions]:"manual"}, {...files,"modbus_parser.h":"manual"}]) {
     const dir = folder(values);
     await assert.rejects(core.writeOutputFolder(dir, files));
@@ -129,8 +129,8 @@ test("all conflicts stop before the first write, including late conflicts and da
     assert.equal(dir.writes.length, 0);
   }
   const dir = folder(files);
-  dir.data.delete("modbus_parser.c");
-  await assert.rejects(core.writeOutputFolder(dir, files), /modbus_parser\.c/);
+  dir.data.delete("modbus_slave.c");
+  await assert.rejects(core.writeOutputFolder(dir, files), /modbus_slave\.c/);
   assert.equal(dir.writes.length, 0);
 });
 

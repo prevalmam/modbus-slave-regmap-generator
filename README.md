@@ -351,7 +351,7 @@ void modbus_user_device_mode_updated(modbus_reg_update_source_t source)
 
 ### 5.7 保存用スナップショットを回収する
 
-`modbus_reg_nvm_slave.h/.c`に以下を生成します。
+`modbus_reg_nvm_slave.h` と `modbus_slave.c`に以下を生成します。
 
 | API | 動作 |
 |---|---|
@@ -521,7 +521,7 @@ Modbus番地は16ビットレジスタ単位、内部専用の番地は`-`、`nv
 
 JSONは`bitsetDefs: [{id, label, width, bits: [{bit, id, label}]}]`と、各レジスタの`valueDomain: {kind: "bitset", bitsetId, default}`で表します。配列長1の`uint16_t`／`uint32_t`へ同じ幅の定義を割り当てます。通信・RAM・NVMでは、指定した幅の整数として全ビットを扱います。
 
-`modbus_reg_bits_slave.h`へ共通の`modbus_bit_state_t`（`MODBUS_BIT_OFF`／`MODBUS_BIT_ON`）、`<定義ID>_bits_t`構造体と`<定義ID>_<識別名>_MASK`の大文字定数を生成します。構造体の各フィールドは`modbus_bit_state_t`です。実装とAPI宣言は`modbus_reg_access_slave.c/.h`に置きます。
+`modbus_reg_bits_slave.h`へ共通の`modbus_bit_state_t`（`MODBUS_BIT_OFF`／`MODBUS_BIT_ON`）、`<定義ID>_bits_t`構造体と`<定義ID>_<識別名>_MASK`の大文字定数を生成します。構造体の各フィールドは`modbus_bit_state_t`です。実装とAPI宣言は`modbus_reg_access_slave.h` と `modbus_slave.c`に置きます。
 
 | API | 動作 |
 |---|---|
@@ -628,17 +628,20 @@ modbus_write_result_t modbus_user_group_validate_alarms(
 
 | ファイル | 役割 |
 |---|---|
-| `modbus_reg_map_slave.c/.h` | 現在値とDefault・値域・保存配置、公開の配列長／NVM定数 |
-| `modbus_reg_map_slave_internal.h` | 生成実装用のレジスタ表とRAM参照 |
+| `modbus_slave.c` | レジスタの記憶領域と全機能の実装 |
+| `modbus_reg_map_slave.h` | 公開の配列長／NVM定数 |
+| `modbus_reg_map_slave_internal.h` | 生成実装用のレジスタ表と添字 |
 | `modbus_reg_idx_slave.h` | 項目indexと配列要素index |
-| `modbus_reg_access_slave.c/.h` | 型付きgetter／setter、値域・Default取得、文字列コピー、ビット操作 |
-| `modbus_reg_update_notify_slave.c/.h` | 更新通知の宣言と振分け |
-| `modbus_reg_write_guard_slave.c/.h` | BUSY問い合わせ、単項目・グループ検証の宣言と専用型 |
-| `modbus_reg_nvm_slave.c/.h` | Default、部分初期化、保存要通知、回収・復元 |
-| `modbus_parser.c/.h` | RTUフレームの解析・検証・RAM反映・応答生成 |
-| `modbus_reg_enums_slave.c/.h` | レジスタに割り当てた列挙型・定数と変換実装 |
+| `modbus_reg_access_slave.h` | 型付きgetter／setter、値域・Default取得、文字列コピー、ビット操作 |
+| `modbus_reg_update_notify_slave.h` | 更新通知の宣言と振分け |
+| `modbus_reg_write_guard_slave.h` | BUSY問い合わせ、単項目・グループ検証の宣言と専用型 |
+| `modbus_reg_nvm_slave.h` | Default、部分初期化、保存要通知、回収・復元 |
+| `modbus_parser.h` | RTUフレームの解析・検証・RAM反映・応答生成 |
+| `modbus_reg_enums_slave.h` | レジスタに割り当てた列挙型・定数と変換実装 |
 | `modbus_reg_enum_internal_slave.h` | レジスタに割り当てた列挙型の生成実装用変換宣言 |
 | `modbus_reg_bits_slave.h` | ビット定義を割り当てた場合のOFF／ON型・専用構造体・mask定数 |
+
+C のコンパイル対象は `modbus_slave.c` だけです。旧版の7本（`modbus_parser.c` と `modbus_reg_{map,access,enums,nvm,update_notify,write_guard}_slave.c`）から移行する場合は、旧生成物を退避してビルド対象から外し、手書きのコールバックは維持します。フォルダー出力で旧ファイルが残る場合も、重複してリンクしないようにしてください。
 
 生成一式を揃えて組み込み、手書きは公開ヘッダーを参照します。製品側で有効にした外部コールバックには、宣言に対応する実装を用意します。
 
@@ -757,12 +760,14 @@ OpenAI Codexが、JSON／HTMLエディターとC/H生成機能の実装、公開
 | コーディング規約 | MISRA C:2012を参考に静的解析を行い、指摘を是正する |
 | 動的メモリ確保 | ヒープを使用しない |
 | `goto`文 | 使用しない |
+| `continue`文 | 使用しない |
 | 制御構造のネスト | 関数内で最大3段とする（生成器独自の上限） |
 | `return`文 | 関数の途中で戻らず、戻り口を末尾の1か所にまとめる |
 | 波括弧 | 条件分岐やループの本体を `{ }` で囲む |
 | `else if`の連鎖 | 末尾に `else` を置く |
-| `switch`文 | `default` を置く |
-| 処理しない分岐 | 最終の `else` や `default` に `/* @no_action */` と明記する |
+| `switch`文 | `default` を設け、`case` から独立させる |
+| 列挙型の分岐 | 全列挙子を名前で明示する。同じ処理の `case` はまとめられる |
+| 処理しない分岐 | 最終の `else`、`default`、列挙型の `case` に `/* @no_action */` と明記する |
 
 ネストは、条件分岐やループが入れ子になるたびに1段と数えます。例えば、`for` の中に `if` があり、その中に `switch` があれば3段です。同じ階層に続く `else if` や `switch` 内の `case` は段数に加えません。
 

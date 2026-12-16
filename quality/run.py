@@ -3,6 +3,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import os
+import shutil
 from pathlib import Path
 import sys
 
@@ -19,8 +20,10 @@ def execute(args, out):
     generated = generate(specs, root)
     record["generation"] = generated
     try:
-        engine = Engine(args.cppcheck, args.clang)
+        engine = Engine(args.cppcheck, args.clang, args.clang_tidy)
         record["engine"] = engine.meta
+        if not engine.tidy:
+            print("SKIP misc-use-internal-linkage (specify --clang-tidy)", file=sys.stderr)
     except Exception as exc:
         engine = None
         record["engine_error"] = str(exc)
@@ -47,6 +50,8 @@ def main():
     p.add_argument("mode", choices=["quick","full","regression"])
     p.add_argument("--cppcheck", default=os.getenv("CPPCHECK"))
     p.add_argument("--clang", default="clang")
+    p.add_argument("--clang-tidy", default=os.getenv("CLANG_TIDY") or shutil.which("clang-tidy"),
+                   help="Check internal function linkage with clang-tidy")
     p.add_argument("--jobs", type=int, default=3)
     p.add_argument("--out", type=Path, help="New output directory")
     args = p.parse_args()

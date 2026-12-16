@@ -61,7 +61,7 @@ for(const width of [16,32])test("single exit and guarded commit for "+width+" bi
  const {files}=generate(),name="Flags"+width,{api,state}=loadBitsetApi(files,name,"flags_"+width,width);
  for(const suffix of ["low","high","bits"]){
   const fn="set_"+name+"_"+suffix;
-  const {body}=functionBody(files["modbus_reg_access_slave.c"],fn);
+  const {body}=functionBody(files["modbus_slave.c"],fn);
   assert.equal((body.match(/\breturn\b/g)||[]).length,1);
   assert.match(body,/return result;\s*$/);
   const input=v=>suffix==="bits"?{low:v,high:1}:v;
@@ -91,8 +91,8 @@ test("unnotified bit registers have no notification and unknown raw bits stay va
  const {files,doc}=generate(p);assert.equal(doc.registers[1].valueDomain.default,0xffffffff);
  const {api,state}=loadBitsetApi(files,"Flags32","flags_32",32);state.raw=0xffffffff;
  assert.equal(api.set_Flags32_low(0),1);assert.equal(state.raw,0xfffffffe);assert.equal(state.notifications,0);
- assert.match(files["modbus_reg_map_slave.c"],/4294967295UL, \/\* max_Flags32 \*\//);
- assert.doesNotMatch(files["modbus_parser.c"],/FLAGS_32_(?:LOW|HIGH)_MASK/);
+ assert.match(files["modbus_slave.c"],/4294967295UL, \/\* max_Flags32 \*\//);
+ assert.doesNotMatch(files["modbus_slave.c"].split("/* --- Protocol parser --- */")[1],/FLAGS_32_(?:LOW|HIGH)_MASK/);
 });
 
 test("bitset detail uses numeric masks including bit 31 and refuses unsupported rows",()=>{

@@ -12,7 +12,7 @@ for (const width of [16, 32]) {
     project.registers = [core.draftRow({address: 0, name: "word", type, max, nvmOffset: "-"})];
     const result = core.inspectProject(project);
     assert.equal(result.errors.length, 0, JSON.stringify(result.errors));
-    const code = core.generateModbusFiles(result.validated)["modbus_reg_access_slave.c"];
+    const code = core.generateModbusFiles(result.validated)["modbus_slave.c"];
     const fn = definition(code, "set_word_masked");
     // Make the two input parameters immutable in the adapted function.
     const body = fn.slice(fn.indexOf("{")).replace(type + " current", "let current")

@@ -1,7 +1,7 @@
 from collections import Counter
 from itertools import product
 from cases import read
-from decisions import decide
+from decisions import api_prefix_evidence, decide
 from engine import digest, save
 
 STATUS = ("INCOMPLETE", "FAIL", "REVIEW", "PASS")
@@ -53,8 +53,12 @@ def assess(folder, spec, generated, run):
     rules = {r["rule"]:r["scenarios"] for r in read(folder / "modbus_design_decisions.json")["rules"]}
     case["max_depth"] = raw["max_depth"]
     case["manifest"] = raw["manifest"]
+    prefixes = (api_prefix_evidence(folder, manifest)
+                if any(h["diagnostic"] == "misra-c2012-5.2" for h in raw["issues"]) else {})
     for hit in raw["issues"]:
-        status, reason = decide(hit, manifest, rules, run["engine"]["cppcheck"])
+        status, reason = decide(hit, manifest, rules, run["engine"]["cppcheck"], prefixes)
+        if hit["diagnostic"] == "misra-c2012-5.2" and status == "ACCEPTED":
+            hit = dict(hit, prefix_evidence=prefixes[hit["line"]])
         case["findings"].append(dict(hit, status=status, reason=reason))
     case["counts"] = dict(Counter(h["status"] for h in case["findings"]))
     if raw["analysis"] != "COMPLETE":

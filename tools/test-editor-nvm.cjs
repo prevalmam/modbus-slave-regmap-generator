@@ -42,7 +42,7 @@ function maximum(draft, expected) {
   const count = draft.registers.length;
   assert.ok(files["modbus_reg_map_slave_internal.h"].includes("#define MODBUS_REG_TABLE_COUNT (" + count + "U)\n"));
   assert.ok(files["modbus_reg_map_slave_internal.h"].includes("extern const reg_table_entry_t g_reg_table_slave[MODBUS_REG_TABLE_COUNT];"));
-  const table = files["modbus_reg_map_slave.c"].split("g_reg_table_slave[MODBUS_REG_TABLE_COUNT] = {")[1].split("\n};")[0];
+  const table = files["modbus_slave.c"].split("g_reg_table_slave[MODBUS_REG_TABLE_COUNT] = {")[1].split("\n};")[0];
   assert.equal([...table.matchAll(/^    \{$/gm)].length, count);
   return files;
 }
@@ -58,7 +58,7 @@ test("table holds typed element indices and public headers hide the pools", () =
   const files = maximum(project([
     row("uint16_t", 1), row("float", 2, 8, "samples", 10), row("string", 12, 16, "label", 20)
   ]), 12);
-  const source = files["modbus_reg_map_slave.c"];
+  const source = files["modbus_slave.c"];
   const [definitions, table] = source.split("const reg_table_entry_t g_reg_table_slave[MODBUS_REG_TABLE_COUNT] = {");
   assert.ok(table);
   const internal = files["modbus_reg_map_slave_internal.h"];
@@ -71,20 +71,20 @@ test("table holds typed element indices and public headers hide the pools", () =
     assert.ok(table.includes("\n        " + slot + ","));
     for (const prefix of type === "char" ? ["default"] : ["default", "min", "max"]) {
       const symbol = "g_mb_" + prefix + "_" + suffix;
-      assert.ok(definitions.includes("const " + type + " " + symbol + "[" + count + "] = "), symbol);
+      assert.ok((type === "char" ? table : definitions).includes("static const " + type + " " + symbol + "[" + count + "] = "), symbol);
     }
   }
 });
 
 test("strings use the fixed field length without an extra terminator", () => {
   const files = maximum(project([row("string", 12)]), 12);
-  assert.match(files["modbus_reg_map_slave.c"], /sizeof\(char\) \* 12U,/);
+  assert.match(files["modbus_slave.c"], /sizeof\(char\) \* 12U,/);
 });
 
 test("length macros are resolved for arrays and strings", () => {
   for (const [type, bytes] of [["uint16_t", 12], ["string", 6]]) {
     const files = maximum(project([row(type, "VALUE_COUNT")], [{name: "VALUE_COUNT", length: "6"}]), bytes);
-    if (type === "string") assert.match(files["modbus_reg_map_slave.c"], /sizeof\(char\) \* VALUE_COUNT,/);
+    if (type === "string") assert.match(files["modbus_slave.c"], /sizeof\(char\) \* VALUE_COUNT,/);
   }
 });
 
@@ -96,7 +96,7 @@ test("reserved rows keep their slot without an index macro and public sizes stay
   const index = files["modbus_reg_idx_slave.h"];
   assert.doesNotMatch(index, /MODBUS_IDX_gap/);
   assert.match(index, /^#define MODBUS_IDX_after_gap  \(2\)$/m);
-  assert.match(files["modbus_reg_map_slave.c"], /REG_TYPE_RESERVED/);
+  assert.match(files["modbus_slave.c"], /REG_TYPE_RESERVED/);
   const output = Object.values(files).join("\n");
   assert.doesNotMatch(output, /\b(?:NVM_MAX_OFFSET|MODBUS_SINGLE_REG_DATA_LENGTH|MODBUS_DIAG_SUBFUNC_RETURN_QUERY|MODBUS_IDX_gap)\b/);
   assert.match(output, /#define MODBUS_label_MAX_LENGTH\s+\(4U\)/);
@@ -120,7 +120,7 @@ test("no NVM entries emit zero; an empty table stays an invalid UI input", () =>
 
 test("NVM validation copies complete numeric values through byte pointers", () => {
   const draft = project([row("uint16_t", 2)]);
-  const source = maximum(draft, 4)["modbus_reg_nvm_slave.c"];
+  const source = maximum(draft, 4)["modbus_slave.c"];
   for (const type of ["uint16_t", "uint32_t", "float"]) {
     const offset = "(uint16_t)(i * (uint16_t)sizeof(" + type + "))";
     assert.ok(source.includes("memcpy((unsigned char *)&value, &data[" + offset + "], sizeof(value));"), type);
@@ -133,7 +133,7 @@ test("enum registers contribute their uint16 wire size", () => {
   draft.registers[0].enumDomain = {kind: "enum", enumId: "mode", defaultMemberId: "off"};
   const files = maximum(draft, 2);
   assert.ok(files["modbus_reg_enums_slave.h"]);
-  assert.ok(files["modbus_reg_nvm_slave.c"].includes("memcpy((unsigned char *)&raw, data, sizeof(raw));"));
+  assert.ok(files["modbus_slave.c"].includes("memcpy((unsigned char *)&raw, data, sizeof(raw));"));
 });
 
 test("string and numeric arrays expose their register index without element aliases", () => {
@@ -174,4 +174,35 @@ test("storage generation rejects a missing type case or slot outside its pool", 
     assert.throws(() => context.generateStorage([{...entries[0], ...invalid}]), /storage or type dispatch missing/);
   }
   assert.doesNotThrow(() => context.generateStorage(entries));
+});
+
+test("inactive storage types are named separately from unknown values", () => {
+  const check = context.inspectProject(project([row("float", 1)]));
+  assert.equal(check.errors.length, 0);
+  const files = context.generateModbusFiles(check.validated);
+  const names = ["UINT16", "UINT32", "FLOAT", "STRING", "UINT16_ARRAY", "UINT32_ARRAY", "FLOAT_ARRAY", "RESERVED"];
+  for (const file of ["modbus_slave.c"]) {
+    const arms = files[file].split("switch (entry->type)").slice(1);
+    assert.ok(arms.length, file);
+    for (const arm of arms) {
+      const cases = arm.split("default:")[0];
+      assert.deepEqual([...cases.matchAll(/case REG_TYPE_(\w+):/g)].map(m => m[1]).sort(), [...names].sort());
+      assert.match(cases, /break;\s*$/);
+    }
+  }
+  const map = files["modbus_slave.c"];
+  assert.match(map, /case REG_TYPE_RESERVED:\s*\/\* @no_action [^*]+\*\/\s*break;\s*default:/);
+  assert.doesNotMatch(map, /g_mb_ram_(uint16|uint32|string)\[/);
+  assert.match(files["modbus_slave.c"], /case REG_TYPE_RESERVED:\s*result = -1;\s*break;\s*default:\s*result = -1;/);
+});
+
+test("unclassified enum extensions stop generation before an unused case can be emitted", () => {
+  const altered = script.slice(0, boundary).replace("REG_TYPE_RESERVED\n} reg_type_t;",
+    "REG_TYPE_RESERVED,\n    REG_TYPE_NEW\n} reg_type_t;");
+  assert.notEqual(altered, script.slice(0, boundary));
+  const next = vm.createContext({});
+  vm.runInContext(altered, next);
+  assert.throws(() => next.generateStorage([]), /Review enum switch policy for reg_type_t/);
+  assert.throws(() => context.requireEnumPolicy("typedef enum { X, Y, COUNT } groups;", "groups", ["X", "COUNT"]),
+    /Review enum switch policy/);
 });

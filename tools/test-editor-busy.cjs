@@ -20,7 +20,7 @@ function files(p = project()) {
 }
 function dispatch(f = files()) {
   const calls = [], values = [0, 0];
-  const c = functionBody(f["modbus_reg_write_guard_slave.c"], "modbus_write_guard_entry_is_busy");
+  const c = functionBody(f["modbus_slave.c"], "modbus_write_guard_entry_is_busy");
   const context = vm.createContext({MB_FALSE: 0, MODBUS_IDX_first: 0, MODBUS_IDX_second: 1,
     modbus_user_is_busy_first() { calls.push(0); return values[0]; },
     modbus_user_is_busy_second() { calls.push(1); return values[1]; }
@@ -30,7 +30,7 @@ function dispatch(f = files()) {
 }
 
 test("busy flags emit required MB_BOOL callbacks without stored state, old accessors or defaults", () => {
-  const f = files(), h = f["modbus_reg_write_guard_slave.h"], c = f["modbus_reg_write_guard_slave.c"];
+  const f = files(), h = f["modbus_reg_write_guard_slave.h"], c = f["modbus_slave.c"].split("/* --- Write guards --- */")[1].split("/* --- Register access --- */")[0];
   assert.match(h, /typedef uint8_t MB_BOOL;/);
   assert.equal((c.match(/\breturn\b/g) || []).length, 1);
   assert.match(c, /return result;/);
@@ -59,12 +59,12 @@ test("no busy flags emit no callbacks or hidden default state", () => {
   assert.equal(d.check(0), 0); assert.equal(d.check(1), 0);
   assert.deepEqual(d.calls, []);
   assert.doesNotMatch(f["modbus_reg_write_guard_slave.h"], /modbus_user_is_busy_/);
-  assert.doesNotMatch(f["modbus_reg_write_guard_slave.c"], /modbus_user_is_busy_|static|busy_reject/);
+  assert.doesNotMatch(f["modbus_slave.c"].split("/* --- Write guards --- */")[1].split("/* --- Register access --- */")[0], /modbus_user_is_busy_|static|busy_reject/);
 });
 
 function preflight(f, d) {
   const {writeBody} = require("./write-test-support.cjs");
-  const code = writeBody(f["modbus_parser.c"], "check_write_range");
+  const code = writeBody(f["modbus_slave.c"], "check_write_range");
   const check = vm.runInNewContext("(function(plan,start_addr,num_regs,data) {" + code + "})", {
     MODBUS_MAX_DATA_LENGTH: 246, MODBUS_REG_SIZE_BYTES: 2,
     REG_TYPE_RESERVED: 99, ACCESS_READ: 0, ACCESS_INTERNAL: 3, MB_FALSE: 0,
@@ -83,14 +83,14 @@ test("all requested entries are preflighted before validation and RAM applicatio
   assert.equal(run(3), 6); assert.deepEqual(d.calls, [0, 1]);
   d.calls.length = 0; d.values[0] = 1;
   assert.equal(run(3), 6); assert.deepEqual(d.calls, [0]);
-  const body = functionBody(f["modbus_parser.c"], "handle_modbus_multi_write").body;
+  const body = functionBody(f["modbus_slave.c"], "handle_modbus_multi_write").body;
   assert.match(body, /check_write_range\([^]*prepare_write_values\([^]*validate_write_groups\([^]*commit_write_values\(/);
-  const prep = functionBody(f["modbus_parser.c"], "prepare_write_values").body;
+  const prep = functionBody(f["modbus_slave.c"], "prepare_write_values").body;
   assert.doesNotMatch(prep, /snapshot_/);
   assert.match(prep, /decode_entry_after_value\([^]*run_user_write_check\(/);
   assert.doesNotMatch(prep, /memcpy\(ram,/);
   assert.match(f["modbus_parser.h"], /MODBUS_EXCEPTION_SLAVE_DEVICE_BUSY\s+\(0x06U\)/);
-  assert.match(f["modbus_parser.c"], /status = handle_modbus_multi_write\(start_addr, 1U, data\);/);
+  assert.match(f["modbus_slave.c"], /status = handle_modbus_multi_write\(start_addr, 1U, data\);/);
 });
 
 test("busy callback symbols reject register, length, enum, bitset and group-type collisions", () => {

@@ -46,6 +46,30 @@ void deep(int x)
     if (x == 0) { action(); }
     else { if (x > 0) { while (x > 1) { do { --x; } while (x > 2); } } }
 }
+void skip(int n)
+{
+    int continue_count = 0;
+    /* continue; */
+    (void)"continue;";
+    for (; n > 0; --n) { if (n == 2) { continue; } action(); }
+    while (n < 3) { ++n; if (n == 1) { continue; } action(); }
+    do { --n; if (n == 1) { continue; } ++continue_count; } while (n > 0);
+    (void)continue_count;
+}
+typedef enum { E_FIRST, E_LAST = 3, E_COUNT } probe_t;
+struct holder { probe_t kind; };
+void coverage(probe_t v, const struct holder *p)
+{
+    switch (v) { case E_FIRST: case E_LAST: action(); break; default: action(); break; }
+    switch (v) { case 0: case E_LAST: case E_COUNT: action(); break; default: action(); break; }
+    switch (v) { case E_FIRST: case E_LAST: case E_COUNT: default: action(); break; }
+    switch (v) { default: case E_FIRST: case E_LAST: case E_COUNT: action(); break; }
+    switch (v) { case E_FIRST: case E_LAST: case E_COUNT: break; default: action(); break; }
+    switch (v) { case E_FIRST: case E_LAST: case E_COUNT: /* @no_action */ action(); break; default: action(); break; }
+    switch (p->kind) { case E_FIRST: case E_LAST: /* @no_action */ break; case E_COUNT: action(); break; default: action(); break; }
+    switch (p->kind) { case E_FIRST: case E_COUNT: action(); break; default: action(); break; }
+    switch (v) { case E_FIRST: switch (v) { case E_FIRST: case E_LAST: case E_COUNT: action(); break; default: action(); break; } break; case E_COUNT: action(); break; default: action(); break; }
+}
 """
 
 
@@ -79,6 +103,27 @@ def read_goto_rule(path):
             or rule["allow_deviation"] is not False or not isinstance(rule["name"], str)
             or not rule["name"].strip() or rule["check"] != {"goto": "misra-c2012-15.1"}):
         raise ValueError("goto_rule.json の FLOW-003 を確認してください。")
+    return rule
+
+
+def read_enum_rule(path):
+    rule = json.loads(path.read_text(encoding="utf-8"))
+    expected = {"enum_missing": "slave_flow-enumMissing", "enum_label": "slave_flow-enumLabel",
+                "shared_default": "slave_flow-sharedDefault", "enum_untagged": "slave_flow-enumUntagged",
+                "enum_conflict": "slave_flow-enumConflict"}
+    if (rule["id"] != "FLOW-006" or rule["engine"] != "cppcheck" or rule["severity"] != "error"
+            or rule["allow_deviation"] is not False or not isinstance(rule["name"], str)
+            or not rule["name"].strip() or rule["check"] != expected):
+        raise ValueError("enum_rule.json の FLOW-006 を確認してください。")
+    return rule
+
+
+def read_continue_rule(path):
+    rule = json.loads(path.read_text(encoding="utf-8"))
+    if (rule["id"] != "FLOW-005" or rule["engine"] != "cppcheck" or rule["severity"] != "error"
+            or rule["allow_deviation"] is not False or not isinstance(rule["name"], str)
+            or not rule["name"].strip() or rule["check"] != {"continue": "slave_flow-continueStatement"}):
+        raise ValueError("continue_rule.json の FLOW-005 を確認してください。")
     return rule
 
 
@@ -137,7 +182,7 @@ def prepare(source, work):
 def verify_probe(errors, diagnostics):
     rows = function_depths(errors, diagnostics["nesting"], {"flow.c"})
     actual_depths = {r["function"]: r["depth"] for r in rows}
-    if actual_depths != {"flow": 1, "flat": 0, "limit": 3, "deep": 4}:
+    if actual_depths != {"flow": 1, "flat": 0, "limit": 3, "deep": 4, "skip": 2, "coverage": 2}:
         raise ValueError(f"ネストの検出テストが不一致です。 {actual_depths}")
     expected = {
         diagnostics["missing"]: [4], diagnostics["empty"]: [5, 6, 7],
@@ -145,7 +190,11 @@ def verify_probe(errors, diagnostics):
         "slave_flow-noAction": [8, 13], "slave_flow-code": [9, 35],
         diagnostics["default_missing"]: [15], diagnostics["default_untagged"]: [16, 20],
         diagnostics["default_conflict"]: [19], diagnostics["goto"]: [23],
-        "slave_flow-defaultNoAction": [17], "slave_flow-defaultCode": [18, 34],
+        diagnostics["continue"]: [47, 48, 49],
+        "slave_flow-defaultNoAction": [17], "slave_flow-defaultCode": [18, 34, *range(56, 65), 64],
+        diagnostics["enum_missing"]: [56, 57, 63, 64], diagnostics["enum_label"]: [57],
+        diagnostics["shared_default"]: [58, 59], diagnostics["enum_untagged"]: [60],
+        diagnostics["enum_conflict"]: [61],
     }
     for name, lines in expected.items():
         actual = sorted(int(e.find("location").get("line")) for e in errors if e.get("id") == name)

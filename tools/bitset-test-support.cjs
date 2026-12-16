@@ -17,7 +17,7 @@ function functionBody(source, name) {
 // Execute the emitted bit algorithms with declarations/casts adapted to JS.
 // The private scalar RAM/NVM setter and notification boundary are mocked.
 function loadBitsetApi(files, register, bitsetId, width) {
-  const source = files["modbus_reg_access_slave.c"];
+  const source = files["modbus_slave.c"];
   const header = files["modbus_reg_bits_slave.h"];
   const state = {raw:0, reads:0, attempts:0, dirty:0, notifications:0, reject:false};
   const context = vm.createContext({MODBUS_BIT_OFF:0, MODBUS_BIT_ON:1,
@@ -36,12 +36,15 @@ function loadBitsetApi(files, register, bitsetId, width) {
     vm.runInContext("var "+name+" = "+expression.replace("(uint16_t)1U","1U").replace(/(\d+)(?:UL|U)\b/g,"$1")+";",context);
   }
   const bits = [...header.matchAll(new RegExp("#define " + bitsetId.toUpperCase() + "_(\\w+)_MASK", "g"))].map(m=>m[1].toLowerCase());
-  const names = ["apply_"+register+"_bits_raw", "get_"+register+"_bits", "set_"+register+"_bits", "clear_"+register+"_all",
+  const names = ["pack_bit_"+width, "apply_"+register+"_bits_raw", "get_"+register+"_bits", "set_"+register+"_bits", "clear_"+register+"_all",
     ...bits.flatMap(bit=>["get_"+register+"_"+bit,"set_"+register+"_"+bit])];
   for(const name of names) {
     const c=functionBody(source,name);
-    const parameters=c.parameters==="void" ? "" : c.parameters.split(",").map(p=>p.trim().split(/\s+/).at(-1)).join(",");
-    const body=c.body.replace(/\bint result = 0;/g,"let result = 0;")
+    const parameters=c.parameters==="void" ? "" : c.parameters.split(",").map(p=>p.trim().split(/\s+/).at(-1).replace(/^\*/, "")).join(",");
+    const body=c.body
+      .replace(/bit_pack_(16|32)_t work = \{ 0(?:UL|U), 1 \};/g,"let work = { value: 0, valid: 1 };")
+      .replaceAll("work->","work.").replaceAll("&work,","work,")
+      .replace(/\bint result = 0;/g,"let result = 0;")
       .replace(/\b\w+_bits_t bits;/g,"let bits = {};")
       .replace(/\b(?:uint16_t|uint32_t) (\w+);/g,"let $1;")
       .replace(/\((?:uint16_t|uint32_t)\)/g,"").replace(/(\d+)(?:UL|U)\b/g,"$1");

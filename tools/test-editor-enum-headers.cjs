@@ -35,7 +35,7 @@ test("one internal header declares conversions and validation with its direct ty
 });
 test("generated implementations directly include the enum headers they use",()=>{
  const files=generate();
- for(const name of ["modbus_reg_access_slave.c","modbus_reg_nvm_slave.c","modbus_parser.c","modbus_reg_enums_slave.c"])
+ for(const name of ["modbus_slave.c"])
   assert.equal((files[name].match(/^#include "modbus_reg_enum_internal_slave.h"$/gm)||[]).length,1,name);
 });
 test("unassigned enums stay in project data and emit no C files or references",()=>{
@@ -63,7 +63,7 @@ test("conversion names distinguish directions early and preserve distinct IDs",(
  assert.equal(new Set(names.map(name=>name.slice(0,31))).size,names.length);
  for(const name of names) {
   assert.ok(internal.includes("int "+name+"("));
-  assert.ok(files["modbus_reg_enums_slave.c"].includes("int "+name+"("));
+  assert.ok(files["modbus_slave.c"].includes("int "+name+"("));
   const draft=core.sampleProject();
   draft.enums=p.enums;
   draft.registers[0].name=name;
@@ -86,8 +86,25 @@ test("enum types, constants and codecs follow assigned IDs and survive reassignm
  assert.match(swapped["modbus_reg_enums_slave.h"],/SPARE_REQUEST_START = 1/);
  for(const text of Object.values(swapped))
   assert.doesNotMatch(text,/operation_request/i);
- assert.match(swapped["modbus_reg_enums_slave.c"],/s_spare_request_register_values/);
- assert.doesNotMatch(swapped["modbus_reg_enums_slave.c"],/operation_request/);
+ assert.match(swapped["modbus_slave.c"],/s_spare_request_register_values/);
+ assert.doesNotMatch(swapped["modbus_slave.c"],/operation_request/);
  row.enumDomain.enumId=p.enums[0].id;
  assert.deepEqual(generate(p),mixed);
+});
+
+test("shared defaults stay file-local and reset-only defaults stay in reset_entry",()=>{
+ const p=core.sampleProject();
+ const mixed=generate(p);
+ assert.match(mixed["modbus_slave.c"],/^static const uint16_t g_mb_default_uint16\[/m);
+ for(const [name,text] of Object.entries(mixed))
+  if(name.endsWith(".h"))assert.doesNotMatch(text,/\bg_mb_(?:default|ram|min|max)_/);
+ p.registers=p.registers.filter(row=>row.enumDomain);
+ const only=generate(p)["modbus_slave.c"];
+ assert.match(only,/static void reset_entry\([^)]*\)\s*\{[^}]*\bstatic const uint16_t g_mb_default_uint16\[/);
+ assert.doesNotMatch(only,/^static const uint16_t g_mb_default_uint16\[/m);
+ p.registers[0].enumDomain=null;
+ const plain=generate(p);
+ assert.deepEqual(Object.keys(plain).filter(name=>name.endsWith(".c")),["modbus_slave.c"]);
+ assert.doesNotMatch(plain["modbus_slave.c"],/Enumeration conversions|modbus_reg_enum_internal_slave\.h/);
+ assert.match(plain["modbus_slave.c"],/^static const uint16_t g_mb_default_uint16\[/m);
 });

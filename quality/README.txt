@@ -4,6 +4,10 @@ Modbus Slave 生成器の品質検査
 対象は配布 HTML 内のサンプルと、検査用に組み立てた定義です。
 信頼できるチェックアウトで実行してください。検査時に HTML 内のコードを実行します。
 
+独自規約 FLOW-005 は、Cppcheck が解析した生成 C/H 内の continue 文を禁止します。
+FLOW-006 は enum 型の switch に全列挙子の名前を求めます。処理を共有する case はまとめられます。
+処理のない組には /* @no_action */ を付け、default は case から独立させます。
+
 使用するツール
   Python 3.12、Node.js 24、Clang、MISRA アドオン付き Cppcheck 2.23.0
   各コマンドを PATH に追加します。Cppcheck 本体と付属アドオンは別途用意します。
@@ -27,6 +31,12 @@ Clang はホスト環境で C89 の構文を検査します。Cppcheck には ru
 
 Clang が生成コード内の未使用の static 関数を検出した場合は、-Werror=unused-function で
 その構成を不合格にします。対象の関数名と行番号は analysis.json の syntax_error に記録します。
+
+clang-tidy が PATH にある場合は misc-use-internal-linkage で関数の static 漏れを検査します。
+--clang-tidy または環境変数 CLANG_TIDY で実行ファイルを指定できます。
+解析には MSP430 ターゲットと include/ の簡易宣言を使います。指摘は不合格です。ヘッダーに宣言した API の利用状況は利用側を含めて確認します。
+ツールが見つからず指定もないときは SKIP と表示し、run.json の engine.clang_tidy は null です。
+指定したツールを起動できない場合や自己検査に失敗した場合は未完となります。
 
 quick は matrix.json の代表構成、regression は regression/cases.json の再発監視対象、
 full はこれらを含む全構成です。新しい回帰条件は構成 ID と理由を追加して保存します。

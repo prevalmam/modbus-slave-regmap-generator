@@ -130,6 +130,9 @@ static uint8_t nvm_data_is_valid(const reg_table_entry_t *entry,
             valid = validate_string_data(entry, data);
             break;
 
+        case REG_TYPE_RESERVED:
+            /* @no_action Reserved entries have no stored value. */
+            break;
         default:
             /* @no_action Keep unsupported types invalid. */
             break;
@@ -187,6 +190,8 @@ modbus_nvm_restore_result_t modbus_reg_nvm_restore(
 
 #endif /* MODBUS_REG_NVM_SLAVE_H */
 `;
+  requireEnumPolicy(header, "modbus_reset_group_t",
+    [...groups.map(group => "MODBUS_RESET_GROUP_" + group.id.toUpperCase()), "MODBUS_RESET_GROUP_COUNT"]);
   const members = groups.map(group => entries.filter(entry => entry.resetGroups.includes(group.id)));
   const declarations = members.map((items, i) => items.length ?
     `    static const uint16_t s_reset_group_${i}[] = {\n${items.map(entry => "        " + indexMacro(entry) + ",").join("\n")}\n    };\n` : "").join("\n");
@@ -196,10 +201,12 @@ modbus_nvm_restore_result_t modbus_reg_nvm_restore(
         break;`).join("\n");
   const withEnums = entries.some(entry => entry.definition);
   const enumValidation = withEnums ? `
-            if ((valid != 0U) && (entry->type == REG_TYPE_UINT16) && (entry->length == 1U)) {
-                (void)memcpy((unsigned char *)&raw, data, sizeof(raw));
-                valid = (uint8_t)modbus_reg_enum_wire_value_is_valid(i, raw);
-            }` : "";
+        if ((valid != 0U) && (entry->type == REG_TYPE_UINT16) && (entry->length == 1U)) {
+            uint16_t raw;
+
+            (void)memcpy((unsigned char *)&raw, data, sizeof(raw));
+            valid = (uint8_t)modbus_reg_enum_wire_value_is_valid(i, raw);
+        }` : "";
   const source = `#include "modbus_reg_nvm_slave.h"
 #include "modbus_reg_map_slave_internal.h"
 #include "modbus_reg_idx_slave.h"
@@ -253,6 +260,9 @@ ${groups.length ? `${declarations}    const uint16_t *indices;
 
     switch (group) {
 ${cases}
+    case MODBUS_RESET_GROUP_COUNT:
+        result = MODBUS_RESET_INVALID_GROUP;
+        break;
     default:
         result = MODBUS_RESET_INVALID_GROUP;
         break;
@@ -300,6 +310,28 @@ modbus_nvm_capture_result_t modbus_reg_nvm_capture_if_changed(
     return result;
 }
 
+static uint8_t nvm_restore_entry(uint16_t i, const uint8_t *src)
+{
+    uint8_t repaired = 0U;
+    const reg_table_entry_t *entry;
+
+    entry = &g_reg_table_slave[i];
+    if (nvm_entry_is_valid(entry) != 0U) {
+        uint8_t valid;
+        const uint8_t *data;
+
+        data = &src[entry->nvm_offset];
+        valid = nvm_data_is_valid(entry, data);${enumValidation}
+        if (valid != 0U) {
+            (void)memcpy(modbus_reg_bytes(entry), data, entry->size);
+        } else {
+            reset_entry(entry);
+            repaired = 1U;
+        }
+    }
+    return repaired;
+}
+
 modbus_nvm_restore_result_t modbus_reg_nvm_restore(
     const uint8_t *src, uint16_t size)
 {
@@ -313,22 +345,10 @@ modbus_nvm_restore_result_t modbus_reg_nvm_restore(
         result = MODBUS_NVM_RESTORE_STORAGE_ERROR;
     } else {
         uint16_t i;
-${withEnums ? "        uint16_t raw;\n" : ""}        uint8_t repaired = 0U;
-        uint8_t valid;
-        const reg_table_entry_t *entry;
-        const uint8_t *data;
+        uint8_t repaired = 0U;
 
         for (i = 0U; i < g_reg_table_slave_size; ++i) {
-            entry = &g_reg_table_slave[i];
-            if (nvm_entry_is_valid(entry) == 0U) {
-                continue;
-            }
-            data = &src[entry->nvm_offset];
-            valid = nvm_data_is_valid(entry, data);${enumValidation}
-            if (valid != 0U) {
-                (void)memcpy(modbus_reg_bytes(entry), data, entry->size);
-            } else {
-                reset_entry(entry);
+            if (nvm_restore_entry(i, src) != 0U) {
                 repaired = 1U;
             }
         }

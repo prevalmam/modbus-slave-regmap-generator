@@ -1,15 +1,39 @@
 """Tests for the quality runner itself, independent of the state of generated C."""
 import shutil
+import os
 import unittest
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from cases import HERE, cases, read
-from decisions import decide
+from decisions import api_prefix_evidence, decide
 from evaluate import assess, coverage, worst
-from engine import check_c89, generate
+from engine import check_c89, check_linkage, generate
 
 
 class QualityTests(unittest.TestCase):
+    def test_prefix_requires_declared_public_peers_and_sufficient_length(self):
+        names = ["get_" + "a" * 31 + c for c in "xy"]
+        header = "modbus_reg_access_slave.h"
+        declarations = [f"int {name}(void)" for name in names]
+        apis = [dict(name=n, area="register", function_role="public_api", header=header, line=i)
+                for i, n in enumerate(names, 1)]
+        stats = dict(requiredPrefix=len(names[0]), pair=names)
+        manifest = dict(files={header: {}}, identifiers=stats, public_apis=apis)
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / header).write_text("".join(d + ";\n" for d in declarations), encoding="utf-8")
+            (folder / "modbus_slave.c").write_text(
+                "".join(d + "\n{\n    return 0;\n}\n" for d in declarations), encoding="utf-8")
+            self.assertEqual(api_prefix_evidence(folder, manifest), {
+                6: dict(name=names[1], peer=names[0], required_prefix=len(names[0]))})
+            stats["requiredPrefix"] -= 1
+            self.assertEqual(api_prefix_evidence(folder, manifest), {})
+            stats["requiredPrefix"] += 1
+            apis[0]["line"] = 2
+            self.assertEqual(api_prefix_evidence(folder, manifest), {})
+            apis[0].update(line=1, function_role="private")
+            self.assertEqual(api_prefix_evidence(folder, manifest), {})
+
     def setUp(self):
         self.matrix = read(HERE / "matrix.json")
 
@@ -25,6 +49,23 @@ class QualityTests(unittest.TestCase):
             source.write_text(helper + "int entry(void) { return helper(); }\n", encoding="utf-8")
             used = check_c89("clang", tmp, [source.name])
             self.assertEqual(used.returncode, 0, used.stderr)
+
+    def test_private_function_linkage(self):
+        tidy = os.getenv("CLANG_TIDY") or shutil.which("clang-tidy")
+        if not tidy:
+            self.skipTest("clang-tidy required")
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "parser.c"
+            (Path(tmp) / "api.h").write_text("void api(void);\n", encoding="utf-8")
+            code = ('#include "api.h"\nint data;\nint helper(void);\n'
+                    'int helper(void) { return data; }\nvoid api(void) { data = helper(); }\n')
+            source.write_text(code, encoding="utf-8")
+            hits = check_linkage(tidy, tmp, [source.name])
+            self.assertEqual(len(hits), 1)
+            self.assertIn("helper", hits[0]["source"])
+            self.assertEqual(decide(hits[0], {}, {}, "")[0], "FAIL")
+            source.write_text(code.replace("int helper", "static int helper"), encoding="utf-8")
+            self.assertEqual(check_linkage(tidy, tmp, [source.name]), [])
 
     def test_toggles_and_modes(self):
         specs = cases(self.matrix, "full")
@@ -50,7 +91,7 @@ class QualityTests(unittest.TestCase):
             self.assertEqual(verdict["status"], expected)
 
     def test_uses_public_api_evidence(self):
-        hit = dict(diagnostic="misra-c2012-8.7",source="void helper(void)",file="modbus_parser.c")
+        hit = dict(diagnostic="misra-c2012-8.7",source="void helper(void)",file="modbus_slave.c")
         scenarios = {"8.7":[dict(id="public",given=dict(facts=dict(function_role="public_api")),
                         when=dict(facts=dict(analysis_scope="generated_only",diagnostic="external_linkage")),
                         then=dict(decision="review_required"))]}
@@ -70,7 +111,7 @@ class QualityTests(unittest.TestCase):
             rules = {r["rule"]:r["scenarios"] for r in read(folder / "modbus_design_decisions.json")["rules"]}
             self.assertEqual({a["area"] for a in manifest["public_apis"]}, {"parser", "register", "nvm"})
             for api in manifest["public_apis"]:
-                filename = Path(api["header"]).with_suffix(".c").name
+                filename = "modbus_slave.c"
                 declaration = (folder / api["header"]).read_text(encoding="utf-8").splitlines()[api["line"]-1]
                 self.assertIn(" " + api["name"] + "(", declaration)
                 lines = (folder / filename).read_text(encoding="utf-8").splitlines()
@@ -101,7 +142,7 @@ class QualityTests(unittest.TestCase):
                              then=dict(decision="false_positive"))]}
 
         def verdict(line, column, version="2.23.0"):
-            hit = dict(diagnostic="misra-c2012-7.3", file="modbus_reg_access_slave.c",
+            hit = dict(diagnostic="misra-c2012-7.3", file="modbus_slave.c",
                        source=line, column=column)
             return decide(hit, {}, rules, version)[0]
 
@@ -113,6 +154,15 @@ class QualityTests(unittest.TestCase):
         for source in ("if (bits.fal == MODBUS_BIT_ON)", "        ((bits.fal == MODBUS_BIT_OFF) ||",
                        "raw = (uint16_t)((bits.fal == MODBUS_BIT_ON) ? MASK : 0U);"):
             self.assertEqual(verdict(source, source.index("fal") + 1), "ACCEPTED")
+        for width in (16, 32):
+            call = f"    pack_bit_{width}(&work, bits.cal, MODBUS_CONTACT_CAL_MASK);"
+            col = call.index("cal") + 1
+            self.assertEqual(verdict(call, col), "ACCEPTED")
+            self.assertEqual(verdict(call, col + 1), "FAIL")
+            self.assertEqual(verdict(call, col, "2.24.0"), "FAIL")
+            for other in (call.replace("&work", "&other"), call.replace("MODBUS_CONTACT_CAL_MASK", "1l"),
+                          call.replace("pack_bit_", "unknown_"), "/* " + call + " */"):
+                self.assertEqual(verdict(other, other.index("cal") + 1), "FAIL")
         for source, token in [("if (bits.fal == MODBUS_BIT_ON && n == 1l)", "1l"),
                               ("if (bits.fal == MODBUS_BIT_ON && n == 0xAFl)", "0xAFl"),
                               ("if (other.fal == MODBUS_BIT_ON)", "fal"),
@@ -202,7 +252,7 @@ class QualityTests(unittest.TestCase):
             def text(name, file):
                 return (root/name/file).read_text(encoding="utf-8")
             id = "single-float-array-off"
-            self.assertIn("sizeof(float) * 4U",text(id,"modbus_reg_map_slave.c"))
+            self.assertIn("sizeof(float) * 4U",text(id,"modbus_slave.c"))
             self.assertNotIn("MODBUS_IDX_Field0_0",text(id,"modbus_reg_idx_slave.h"))
             for state in ("on","off"):
                 header = text("single-string-named-"+state,"modbus_reg_write_guard_slave.h")

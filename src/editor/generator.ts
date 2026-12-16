@@ -109,15 +109,43 @@ function generateRegisterIndex(entries: readonly GeneratorEntry[]): string {
 const storageTypes = [...NUMERIC_TYPES, "string"] as const;
 const storageSuffix = (type: RegisterType) => isOneOf(NUMERIC_TYPES, type) ? SCALAR_SUFFIX[type] : type;
 
+// Only explicitly supported storage families can produce unused case labels.
+const storageLabels: Record<typeof storageTypes[number], readonly string[]> = {
+  uint16_t: ["REG_TYPE_UINT16", "REG_TYPE_UINT16_ARRAY"],
+  uint32_t: ["REG_TYPE_UINT32", "REG_TYPE_UINT32_ARRAY"],
+  float: ["REG_TYPE_FLOAT", "REG_TYPE_FLOAT_ARRAY"],
+  string: ["REG_TYPE_STRING"]
+};
+
+// These two generated enums have simple comma-separated names. Reject an
+// unclassified addition rather than silently routing it to a no-action case.
+function requireEnumPolicy(header: string, type: string, classified: readonly string[]): void {
+  const declaration = [...header.matchAll(/typedef enum\s*\{([^{}]*)\}\s*(\w+);/g)]
+    .find(match => match[2] === type);
+  const names = declaration?.[1].split(",").map(name => name.trim()).filter(Boolean);
+  const expected = new Set(classified);
+  if (!names || expected.size !== classified.length || names.length !== expected.size ||
+      names.some(name => !expected.delete(name)) || expected.size) {
+    throw Error("Review enum switch policy for " + type);
+  }
+}
+
 // The table stores an element index, shared by RAM and its immutable value arrays.
 function generateStorage(entries: readonly GeneratorEntry[]) {
   const header = entries.filter(e => e.type !== "reserved").map(e => `#define ${e.slot} (${e.start}U)`);
   const source: string[] = [];
-  const bytes: string[] = [], reset: string[] = [];
+  const bytes: string[] = [], reset: string[] = [], resetLocals: string[] = [];
   const capacity = new Map<string, number>();
+  const inactive: string[] = [];
+  requireEnumPolicy(REGMAP_INTERNAL_HEADER, "reg_type_t",
+    [...storageTypes.flatMap(type => storageLabels[type]), "REG_TYPE_RESERVED"]);
   for (const type of storageTypes) {
     const members = entries.filter(e => e.type === type);
-    if (!members.length) continue;
+    const labels = storageLabels[type];
+    if (!members.length) {
+      inactive.push(...labels);
+      continue;
+    }
     const suffix = storageSuffix(type);
     const size = members.reduce((sum, e) => sum + e.count, 0);
     const fields = ["ram", "default", "min", "max"] as const;
@@ -125,19 +153,21 @@ function generateStorage(entries: readonly GeneratorEntry[]) {
       if (type === "string" && (field === "min" || field === "max")) continue;
       const cType = type === "string" ? "char" : type;
       const declaration = `${field === "ram" ? "" : "const "}${cType} g_mb_${field}_${suffix}[${size}]`;
-      header.push(`extern ${declaration};`);
-      source.push(declaration + " = {");
+      // reset_entry always uses the defaults. Only numeric non-enum accessors
+      // also expose a default getter (including arrays and bit sets).
+      const localDefault = field === "default" && members.every(e => e.type === "string" || e.definition);
+      const array = localDefault ? resetLocals : source;
+      const indent = localDefault ? "    " : "";
+      array.push(indent + "static " + declaration + " = {");
       for (const entry of members) {
         const key = field === "ram" ? "default" : field;
         const init = isNumericEntry(entry)
           ? Array<string>(entry.count).fill(scalarLiteral(entry.type, entry[key])).join(", ")
           : stringInitializer(String(entry.default), entry.count).slice(1, -1);
-        source.push(`    ${init}, /* ${field === "ram" ? "" : field + "_"}${entry.name} */`);
+        array.push(`${indent}    ${init}, /* ${field === "ram" ? "" : field + "_"}${entry.name} */`);
       }
-      source.push("};", "");
+      array.push(indent + "};", "");
     }
-    const labels = [C_TYPES[type]];
-    if (type !== "string") labels.push(C_TYPES[type] + "_ARRAY");
     for (const label of labels) capacity.set(label, size);
     const cases = labels.map(label => "        case " + label + ":");
     const ram = `&g_mb_ram_${suffix}[entry->value_index]`;
@@ -158,11 +188,12 @@ function generateStorage(entries: readonly GeneratorEntry[]) {
     }
   }
   const dispatch = (body: string[], note: string) => ["    switch (entry->type)", "    {", ...body,
+    ...[...inactive, "REG_TYPE_RESERVED"].map(label => "        case " + label + ":"),
+    "            /* @no_action No storage for this entry. */", "            break;",
     "        default:", "            /* @no_action " + note + " */", "            break;", "    }"];
-  header.push("", "unsigned char *modbus_reg_bytes(const reg_table_entry_t *entry);");
-  source.push("unsigned char *modbus_reg_bytes(const reg_table_entry_t *entry)", "{",
+  source.push("static unsigned char *modbus_reg_bytes(const reg_table_entry_t *entry)", "{",
     "    unsigned char *data = (void *)0;", "", ...dispatch(bytes, "Keep the null pointer for entries without storage."), "    return data;", "}");
-  return {header: header.join("\n"), source, reset: dispatch(reset, "Reserved entries have no storage.").join("\n")};
+  return {header: header.join("\n"), source, reset: [...resetLocals, ...dispatch(reset, "Keep unknown types unchanged.")].join("\n")};
 }
 
 // Decoder and NVM validation also contain cases for types absent from a given project.
@@ -355,15 +386,39 @@ function generateBitsetTypes(definitions: readonly BitsetDefinition[]): Generate
   return {"modbus_reg_bits_slave.h": header.join("\n")};
 }
 
+function bitPacker(width: number): string {
+  const type = `uint${width}_t`;
+  return `typedef struct
+{
+    ${type} value;
+    int valid;
+} bit_pack_${width}_t;
+
+static void pack_bit_${width}(bit_pack_${width}_t *work, modbus_bit_state_t state, ${type} mask)
+{
+    if (state == MODBUS_BIT_ON)
+    {
+        work->value = (${type})(work->value | mask);
+    }
+    else if (state == MODBUS_BIT_OFF)
+    {
+        /* @no_action The bit is already clear. */
+    }
+    else
+    {
+        work->valid = 0;
+    }
+}`;
+}
+
 function bitsetAccess(entry: GeneratorEntry, definition: BitsetDefinition): {header: string; source: string} {
   const {name, type} = entry;
   const bitsType = definition.id + "_bits_t";
   const full = definition.bits.length === definition.width;
-  const first = definition.bits[0];
-  const initial = full
-    ? `(${type})((bits.${first.id} == MODBUS_BIT_ON) ? ${bitMaskName(definition, first)} : ${definition.width === 32 ? "0UL" : "0U"})`
-    : `(${type})(get_${name}() & (${type})~(${definition.bits.map(bit => bitMaskName(definition, bit)).join(" | ")}))`;
-  const remaining = full ? definition.bits.slice(1) : definition.bits;
+  const width = definition.width;
+  const mask = definition.bits.map(bit => bitMaskName(definition, bit)).join(" | ");
+  const packed = full ? "work.value" :
+    `(${type})((get_${name}() & (${type})~(${mask})) | work.value)`;
   const {POOL: pool, SET: set} = accessBindings(entry);
   const notify = entry.updateNotify ? `\n        modbus_reg_update_notify_internal_set(${indexMacro(entry)});` : "";
   const header = [`${type} get_${name}(void);`, `${type} get_${name}_default(void);`,
@@ -402,17 +457,12 @@ ${definition.bits.map(bit => `    bits.${bit.id} = ((raw & ${bitMaskName(definit
 int set_${name}_bits(${bitsType} bits)
 {
     int result = 0;
+    bit_pack_${width}_t work = { ${width === 32 ? "0UL" : "0U"}, 1 };
 
-    if (${definition.bits.map(bit => `((bits.${bit.id} == MODBUS_BIT_OFF) || (bits.${bit.id} == MODBUS_BIT_ON))`).join(" &&\n        ")})
+${definition.bits.map(bit => `    pack_bit_${width}(&work, bits.${bit.id}, ${bitMaskName(definition, bit)});`).join("\n")}
+    if (work.valid != 0)
     {
-        ${type} raw;
-
-        raw = ${initial};
-${remaining.map(bit => `        if (bits.${bit.id} == MODBUS_BIT_ON)
-        {
-            raw = (${type})(raw | ${bitMaskName(definition, bit)});
-        }`).join("\n")}
-        result = apply_${name}_bits_raw(raw);
+        result = apply_${name}_bits_raw(${packed});
     }
     return result;
 }
@@ -450,6 +500,22 @@ int set_${name}_${bit.id}(modbus_bit_state_t on)
   return {header: header.join("\n") + "\n", source: source.join("\n\n") + "\n"};
 }
 
+function arraySetterChecks(entry: GeneratorEntry) {
+  const unsignedMax = entry.type === "uint16_t" ? 65535 : entry.type === "uint32_t" ? 4294967295 : undefined;
+  const checkMin = unsignedMax === undefined || entry.min !== 0;
+  const checkMax = unsignedMax === undefined || entry.max !== unsignedMax;
+  const index = "index < " + entry.count + "U";
+  const bound = (name: "min" | "max") =>
+    `    const ${entry.type} ${name} = g_mb_${name}_${storageSuffix(entry.type)}[${entry.slot}];\n`;
+  const bounds = (checkMin ? bound("min") : "") + (checkMax ? bound("max") : "");
+  // Keep the original rejection test for floats, including its NaN behavior.
+  let valid = index;
+  if (checkMin && checkMax) valid = `(${index}) && !((value < min) || (value > max))`;
+  else if (checkMin) valid = `(${index}) && (value >= min)`;
+  else if (checkMax) valid = `(${index}) && (value <= max)`;
+  return {BOUNDS: bounds, VALID: valid};
+}
+
 function generateAccess(entries: readonly GeneratorEntry[], owners?: Map<string, AccessOwner>): GeneratedFiles {
   const actual = entries.filter(entry => entry.type !== "reserved");
   const types = new Set(actual.map(entry => entry.type));
@@ -467,6 +533,9 @@ function generateAccess(entries: readonly GeneratorEntry[], owners?: Map<string,
       BASE: type, POOL: SCALAR_SUFFIX[type], SET: "reg_slave_set_" + SCALAR_SUFFIX[type]
     }));
   }
+  for (const width of [16, 32]) {
+    if (actual.some(entry => entry.bitsetDefinition?.width === width)) source.push(bitPacker(width));
+  }
   source.push("/* Access function implementations */");
   for (const entry of actual) {
     const bindings = accessBindings(entry);
@@ -483,7 +552,7 @@ function generateAccess(entries: readonly GeneratorEntry[], owners?: Map<string,
       source.push(fillC(ACCESS_STRING_C, bindings));
     } else if (entry.array) {
       header.push(fillC(ACCESS_ARRAY_H, bindings));
-      source.push(fillC(ACCESS_ARRAY_C, bindings));
+      source.push(fillC(ACCESS_ARRAY_C, {...bindings, ...arraySetterChecks(entry)}));
     } else {
       const masked = entry.type === "uint16_t" || entry.type === "uint32_t";
       const declaration = masked ? ACCESS_SCALAR_H.replace("@MASK_DECL@", ACCESS_MASK_H) :
@@ -727,20 +796,17 @@ function generateParser(entries: readonly GeneratorEntry[], groups: ValidationGr
     const {name} = entry;
     init.push(`    snapshot->${name} = (const unsigned char *)&g_mb_ram_${storageSuffix(entry.type)}[${entry.slot}];`);
     pointers.push(`        case ${indexMacro(entry)}:`,
-      `            snapshot->${name} = after_value;`, "            break;");
+      `            plan->snapshot.${name} = after_value;`,
+      `            plan->group_${entry.groupValidate}_affected = MB_TRUE;`,
+      "            break;");
   }
 
-  const flags: string[] = [], clearFlags: string[] = [], members: string[] = [], validation: string[] = [];
+  const flags: string[] = [], clearFlags: string[] = [], validation: string[] = [];
   if (!groups.size) validation.push("    (void)plan;");
   for (const [group, groupEntries] of groups) {
     const flag = `group_${group}_affected`;
     flags.push(`    MB_BOOL ${flag};`);
     clearFlags.push(`    plan->${flag} = MB_FALSE;`);
-    const condition = groupEntries.map(entry => `(table_index == (uint16_t)${indexMacro(entry)})`).join(" || ");
-    if (condition) members.push(`            if (${condition})
-            {
-                plan->${flag} = MB_TRUE;
-            }`);
     const affected = `plan->${flag} != MB_FALSE`;
     validation.push(validation.length ? `    if ((result == 0) && (${affected}))` : `    if (${affected})`, "    {");
     const after = "validation_copy";
@@ -798,7 +864,7 @@ ${indent}    modbus_user_group_validate_${group}(&${after}));`);
       .replace("@INITIALIZE@", () => init.join("\n")).replace("@SET_POINTER@", () => pointers.join("\n"))] : [],
     "@SNAPSHOT_FIELD@": snapshots.length ? ["    modbus_reg_snapshot_t snapshot;"] : [],
     "@SNAPSHOT_INIT@": snapshots.length ? ["    snapshot_initialize(&plan->snapshot);"] : [],
-    "@SNAPSHOT_SET@": snapshots.length ? ["            snapshot_set_after_pointer(&plan->snapshot, table_index, after_value);"] : [],
+    "@SNAPSHOT_SET@": snapshots.length ? ["            record_group_write(plan, table_index, after_value);"] : [],
     "@LOAD_ENUM@": withEnums ? [`/* The candidate may start at any byte offset. */
 static uint16_t load_write_u16(const unsigned char *source)
 {
@@ -809,10 +875,10 @@ static uint16_t load_write_u16(const unsigned char *source)
 }
 `] : [],
     "@WRITE_CHECK_BODY@": writeBody,
-    "@GROUP_FLAGS@": flags, "@GROUP_INIT@": clearFlags, "@GROUP_MEMBERS@": members, "@GROUP_VALIDATE@": validation
+    "@GROUP_FLAGS@": flags, "@GROUP_INIT@": clearFlags, "@GROUP_VALIDATE@": validation
   };
   const atomic = PARSER_ATOMIC.split("\n").flatMap(line => blocks[line] ?? [line]).join("\n")
-    .replace("@PLAN_QUALIFIER@", snapshots.length || members.length ? "" : "const ");
+    .replace("@PLAN_QUALIFIER@", snapshots.length ? "" : "const ");
   return {"modbus_parser.h": PARSER_HEADER, "modbus_parser.c": PARSER_SOURCE
     .replace("@ENUM_INCLUDE@\n", withEnums ? ENUM_INTERNAL_INCLUDE + "\n" : "").replace("@ATOMIC@", () => atomic)};
 }
@@ -847,6 +913,31 @@ function generatedIdentifierStats(files: GeneratedFiles) {
   return {maxLength: longest.length, longest, requiredPrefix: required, pair};
 }
 
+// Keep each generator independent, then emit one translation unit with private storage.
+function assembleSlave(files: GeneratedFiles): void {
+  const includes = new Set<string>();
+  const sections = [
+    ["map", "Register map and storage"],
+    ["enums", "Enumeration conversions"],
+    ["update_notify", "Update notifications"],
+    ["write_guard", "Write guards"],
+    ["access", "Register access"],
+    ["nvm", "Nonvolatile storage"],
+    ["parser", "Protocol parser"]
+  ].filter(([key]) => key !== "enums" || Object.hasOwn(files, "modbus_reg_enums_slave.c"))
+    .map(([key, title]) => {
+      const name = key === "parser" ? "modbus_parser.c" : `modbus_reg_${key}_slave.c`;
+      const body = files[name].replace(/^#include [^\n]+/gm, line => {
+        includes.add(line);
+        return "";
+      }).trim();
+      delete files[name];
+      return `/* --- ${title} --- */\n${body}`;
+    });
+  if (Object.keys(files).some(name => name.endsWith(".c"))) throw Error("Unassigned slave C source");
+  files["modbus_slave.c"] = [...includes, "", sections.join("\n\n"), ""].join("\n");
+}
+
 function generateModbusFiles(validated: ValidatedProject, owners?: Map<string, AccessOwner>): GeneratedFiles {
   const entries = generatorEntries(validated);
   const groups = new Map<string, GeneratorEntry[]>();
@@ -872,6 +963,7 @@ function generateModbusFiles(validated: ValidatedProject, owners?: Map<string, A
   for (const name of ["modbus_parser.c", "modbus_reg_nvm_slave.c"]) {
     files[name] = bindStorageBounds(files[name], entries);
   }
+  assembleSlave(files);
   for (const name of Object.keys(files)) {
     if (!files[name].endsWith("\n")) files[name] += "\n";
   }

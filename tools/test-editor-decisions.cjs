@@ -63,9 +63,14 @@ test("2.5 distinguishes public size macros, the BUSY hook contract and internal 
 
 test("5.2 requires an explicit identifier comparison", () => {
   const names = {name_kind: "internal_identifier", shared_prefix: true};
+  const api = {name_kind: "public_api", shared_prefix: true};
   assert.deepEqual(casesFor("5.2"), [
     [names, {distinguishable: true}, "accepted"],
-    [names, {distinguishable: false}, "action_required"]
+    [names, {distinguishable: false}, "action_required"],
+    [api, {analysis_scope: "generated_only", required_prefix_verified: true}, "accepted"],
+    [api, {analysis_scope: "integrated", distinguishable: "unknown"}, "review_required"],
+    [api, {analysis_scope: "integrated", distinguishable: true}, "accepted"],
+    [api, {analysis_scope: "integrated", distinguishable: false}, "action_required"]
   ]);
 });
 
@@ -110,4 +115,16 @@ test("7.3 requires an identified token at the reported location and keeps actual
       {suffix_contains_lowercase_l: true}, "action_required"]
   ]);
   assert.equal(data.otherwise, "review_required");
+});
+
+test("the generator review criterion stays separate from MISRA decisions", () => {
+  const rule = data.generator_rules.find(r => r.rule === "SIZE-01");
+  assert.ok(!data.rules.some(r => r.rule === rule.rule));
+  for (const s of rule.scenarios) {
+    assert.deepEqual(s.given.facts, {
+      function: "modbus_reg_update_notify_master_write", statements_gt: 50, cognitive_complexity_gt: 25
+    });
+  }
+  assert.deepEqual(rule.scenarios.map(s => [s.when.facts.independent_ordered_notifications_only, s.then.decision]),
+    [[true, "accepted"], [false, "action_required"]]);
 });

@@ -26,7 +26,7 @@ function files(p) {
 test("group callback payload owns scalar, array, string and enum values", () => {
   const f = files(fixture());
   const h = f["modbus_reg_write_guard_slave.h"];
-  const c = f["modbus_parser.c"];
+  const c = f["modbus_slave.c"];
   const payload = h.match(/typedef struct\s*\{([^}]+)\} modbus_mixed_after_t;/)[1];
   assert.ok(!payload.includes("*"));
   assert.match(payload, /uint16_t number;/);
@@ -47,18 +47,18 @@ test("numeric group members copy current or candidate bytes into the typed callb
     p.registers = [core.draftRow({address: 0, name: "reading", type, length: 1,
       access: "RW", nvmOffset: 0, groupValidate: "mixed"})];
     const f = files(p);
-    const c = f["modbus_parser.c"];
+    const c = f["modbus_slave.c"];
     assert.ok(f["modbus_reg_write_guard_slave.h"].includes(type + " reading;"));
     assert.match(c, /const unsigned char \*reading;/);
     assert.ok(c.includes("snapshot->reading = (const unsigned char *)&g_mb_ram_" + type.replace("_t", "") + "[MB_I0_reading];"));
-    assert.ok(c.includes("snapshot->reading = after_value;"));
+    assert.ok(c.includes("plan->snapshot.reading = after_value;"));
     assert.ok(c.includes("(void)memcpy((unsigned char *)&validation_copy.reading, plan->snapshot.reading, sizeof(validation_copy.reading));"));
     assert.ok(!c.includes("*plan->snapshot.reading"));
   }
 });
 
 test("individual string and array checks receive independent current and candidate copies", () => {
-  const c = files(fixture())["modbus_parser.c"];
+  const c = files(fixture())["modbus_slave.c"];
   assert.match(c, /char current_data\[6U\];\s*char new_data\[6U\];/);
   assert.match(c, /uint32_t current_value\[2U\];\s*uint32_t new_value\[2U\];/);
   assert.match(c, /memcpy\(\(unsigned char \*\)new_data, after_value, sizeof\(new_data\)\)/);
@@ -77,7 +77,7 @@ test("no validation groups omit the internal snapshot and its placeholder", () =
   for (const row of p.registers) row.groupValidate = "-";
   const f = files(p);
   assert.ok(!f["modbus_reg_write_guard_slave.h"].includes("modbus_reg_snapshot_t"));
-  assert.doesNotMatch(f["modbus_parser.c"], /modbus_reg_snapshot_t|snapshot_set_after_pointer|const uint8_t \*unused;/);
+  assert.doesNotMatch(f["modbus_slave.c"], /modbus_reg_snapshot_t|record_group_write|const uint8_t \*unused;/);
   assert.doesNotMatch(f["modbus_reg_write_guard_slave.h"], /modbus_user_group_validate_mixed/);
 });
 
@@ -95,7 +95,7 @@ test("validation groups require a registered ID but accept read-only members", (
 module.exports = {fixture};
 
 test("write helpers have a single exit; only the commit stage changes RAM or marks NVM", () => {
-  const parser = files(fixture())["modbus_parser.c"];
+  const parser = files(fixture())["modbus_slave.c"];
   for (const name of ["run_user_write_check", "check_write_range", "prepare_write_values",
     "validate_write_groups", "commit_write_values", "handle_modbus_multi_write"]) {
     const match = new RegExp("\\b" + name + "\\([^;{}]*\\)\\n\\{\\n([\\s\\S]*?)^\\}", "m").exec(parser);
@@ -109,7 +109,7 @@ test("write helpers have a single exit; only the commit stage changes RAM or mar
 });
 
 test("enum write errors preserve priority and callback checks receive current then requested value", () => {
-  const parser = files(fixture())["modbus_parser.c"];
+  const parser = files(fixture())["modbus_slave.c"];
   const body = parser.match(/static modbus_write_result_t run_user_write_check\([^;{}]*\)\n\{\n([\s\S]*?)^\}/m)[1];
   const branch = body.slice(body.indexOf("case MODBUS_IDX_mode:"), body.indexOf("default:"));
   const code = branch.replace(/modbus_operation_request_t (\w+);/g, "let $1 = {};")
@@ -133,7 +133,7 @@ test("group validation stops on a bad enum conversion or first rejected group", 
   p.groupValidationDefs.push({id:"other", label:"Other"});
   p.registers[1].groupValidate = "other";
   p.registers[2].groupValidate = "-";
-  const source = files(p)["modbus_parser.c"];
+  const source = files(p)["modbus_slave.c"];
   const calls = [];
   const ctx = require("node:vm").createContext({
     MB_FALSE:0, MODBUS_WRITE_DEVICE_FAILURE:4, load_write_u16: raw => raw,
@@ -159,7 +159,7 @@ test("an enum without any write checks still rejects invalid wire values", () =>
     row.writeCheck = false;
     row.groupValidate = "-";
   }
-  const parser = files(p)["modbus_parser.c"];
+  const parser = files(p)["modbus_slave.c"];
   const {body} = require("./bitset-test-support.cjs").functionBody(parser, "run_user_write_check");
   assert.doesNotMatch(body, /switch|modbus_user_write_check_/);
   const code = body.replace("modbus_write_result_t result", "let result").replaceAll("entry->", "entry.");
