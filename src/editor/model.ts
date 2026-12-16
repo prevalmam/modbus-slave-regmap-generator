@@ -9,6 +9,10 @@ const REGISTER_TYPE_NAMES = {
   uint16_t: "UINT16", uint32_t: "UINT32", float: "FLOAT32", string: "STRING", reserved: "reserved"
 } as const;
 const TYPE_BYTES = {uint16_t: 2, uint32_t: 4, float: 4, string: 1, reserved: 2};
+const REGISTER_BYTES = 2;
+const MAX_READ_REGISTERS = 125;
+const MAX_WRITE_REGISTERS = 123;
+const MAX_ENTRY_UINT16 = 65535;
 const ACCESS = ["RO", "RW", "WO"] as const;
 const TABLE_FIELDS = ["address", "name", "type", "length", "access", "min", "max", "default", "nvmOffset"] as const;
 const FLAGS = ["updateNotify", "busyReject", "writeCheck"] as const;
@@ -246,6 +250,12 @@ function sampleProject(): DraftProject {
   };
 }
 
+function enumConversionName(id: string, direction: "from" | "to"): string {
+  const prefix = "modbus_";
+  const action = direction + "_reg_";
+  return id.startsWith(prefix) ? prefix + action + id.slice(prefix.length) : action + id;
+}
+
 function enumMemberCName(typeId: string, memberId: string) {
   return (typeId + "_" + memberId).toUpperCase();
 }
@@ -468,11 +478,11 @@ function inspectProject(project: DraftProject): Inspection {
     const name = entry.name.trim();
     if (NVM_API_SYMBOLS.has(name) || busyCallbackSymbols.has(name) || name.startsWith("MODBUS_RESET_GROUP_")) issue("配列長定義が生成APIの予約名です: " + name);
     const length = unsigned(entry.length);
-    if (name === "NVM_MAX_ENTRY_SIZE_BYTES" || name === "ACCESS_INTERNAL") issue("配列長定義 " + name + " は生成器の予約名です。");
+    if (name === "NVM_MAX_ENTRY_SIZE_BYTES" || name === "MODBUS_REG_TABLE_COUNT" || name === "ACCESS_INTERNAL") issue("配列長定義 " + name + " は生成器の予約名です。");
     if (!isName(name)) issue("配列長定義 " + (index + 1) + " 行目の名前が無効です。");
     else if (lengths.has(name)) issue("配列長定義 " + name + " が重複しています。");
-    if (length === null || length < 1 || length > 65536) {
-      issue("配列長定義 " + (index + 1) + " 行目の長さは1〜65536の整数にしてください。");
+    if (length === null || length < 1 || length > MAX_ENTRY_UINT16) {
+      issue("配列長定義 " + (index + 1) + " 行目の長さは1〜" + MAX_ENTRY_UINT16 + "の整数にしてください。");
     }
     lengths.set(name, length);
     if (length !== null) lengthDefs.push({name, length});
@@ -484,8 +494,8 @@ function inspectProject(project: DraftProject): Inspection {
     "reg_type_t", "access_mode_t", "reg_table_entry_t", "modbus_write_result_t", "modbus_reg_snapshot_t",
     "modbus_string_view_t", "modbus_reg_update_source_t", "modbus_reg_enum_wire_value_is_valid",
     "MODBUS_REG_ENUMS_SLAVE_H", "MODBUS_REG_ENUM_INTERNAL_SLAVE_H",
-    "NVM_TOTAL_SIZE", "NVM_MAX_OFFSET", "NVM_OFFSET_UNUSED",
-    "NVM_MAX_ENTRY_SIZE_BYTES", "ACCESS_INTERNAL",
+    "NVM_TOTAL_SIZE", "NVM_OFFSET_UNUSED",
+    "NVM_MAX_ENTRY_SIZE_BYTES", "MODBUS_REG_TABLE_COUNT", "ACCESS_INTERNAL",
     ...lengths.keys(), ...project.registers.map(row => row.name.trim())
   ]);
   for (const definition of project.enums) {
@@ -493,7 +503,7 @@ function inspectProject(project: DraftProject): Inspection {
     if (error) issue("列挙型 " + definition.id + "　" + error);
     if (enumsById.has(definition.id)) issue("列挙型ID " + definition.id + " が重複しています。");
     enumsById.set(definition.id, definition);
-    for (const symbol of [definition.id + "_t", definition.id + "_from_register", definition.id + "_to_register",
+    for (const symbol of [definition.id + "_t", enumConversionName(definition.id, "from"), enumConversionName(definition.id, "to"),
       ...definition.members.map(member => enumMemberCName(definition.id, member.id))]) {
       if (enumSymbols.has(symbol) || symbol.startsWith("MODBUS_IDX_") || /^u?int(?:_fast|_least)?\d+_t$/.test(symbol)) {
         issue("生成するC識別子 " + symbol + " が重複しています。");
@@ -544,7 +554,7 @@ function inspectProject(project: DraftProject): Inspection {
     const errorCount = errors.length;
     const name = row.name.trim();
     if (NVM_API_SYMBOLS.has(name) || busyCallbackSymbols.has(name) || name.startsWith("MODBUS_RESET_GROUP_")) issue("変数名が生成APIの予約名です: " + name, index, "name");
-    if (name === "NVM_MAX_ENTRY_SIZE_BYTES" || name === "ACCESS_INTERNAL") issue("変数名 " + name + " は生成器の予約名です。", index, "name");
+    if (name === "NVM_MAX_ENTRY_SIZE_BYTES" || name === "MODBUS_REG_TABLE_COUNT" || name === "ACCESS_INTERNAL") issue("変数名 " + name + " は生成器の予約名です。", index, "name");
     const label = (index + 1) + " 行目" + (name ? " " + name : "");
     const fail = (field: string, message: string) => issue(label + "　" + message, index, field);
     const type = isOneOf(TYPES, row.type) ? row.type : null;
@@ -566,11 +576,11 @@ function inspectProject(project: DraftProject): Inspection {
     if (internal && row.access !== UNUSED) fail("access", "内部専用の権限は - を指定してください。");
     const literalLength = unsigned(row.length);
     const length = literalLength ?? (reserved ? null : lengths.get(row.length.trim())) ?? null;
-    const validLength = length !== null && length >= 1 && length <= 65536 && (!string || (length >= 2 && length % 2 === 0));
-    if (!validLength) fail("length", string ? "文字列の配列長は2以上の偶数にしてください。" :
-      reserved ? "予約領域の配列長は1〜65536の整数にしてください。" : "配列長に1〜65536の整数か定義名を入力してください。");
+    const validLength = length !== null && length >= 1 && length <= MAX_ENTRY_UINT16 && (!string || (length >= 2 && length % 2 === 0));
+    if (!validLength) fail("length", string ? "文字列の配列長は2〜" + (MAX_ENTRY_UINT16 - 1) + "の偶数にしてください。" :
+      reserved ? "予約領域の配列長は1〜" + MAX_ENTRY_UINT16 + "の整数にしてください。" : "配列長に1〜" + MAX_ENTRY_UINT16 + "の整数か定義名を入力してください。");
     const bytes = validLength && type !== null ? length * TYPE_BYTES[type] : null;
-    const registerCount = bytes === null ? null : bytes / 2;
+    const registerCount = bytes === null ? null : bytes / REGISTER_BYTES;
     counts.push(registerCount);
     if (typeof address === "number" && address <= 65535 && registerCount !== null) {
       if (address + registerCount > 65536) fail("address", "占有する範囲が65535を超えています。");
@@ -578,6 +588,20 @@ function inspectProject(project: DraftProject): Inspection {
     }
 
     const access = reserved || internal ? UNUSED : isOneOf(ACCESS, row.access) ? row.access : null;
+    // The parser transfers complete entries. RW must fit both operations.
+    if (type !== null && bytes !== null && access !== null) {
+      const writable = access === "RW" || access === "WO";
+      const maxRegs = writable ? MAX_WRITE_REGISTERS : MAX_READ_REGISTERS;
+      const limit = internal ? MAX_ENTRY_UINT16 : Math.min(MAX_ENTRY_UINT16, maxRegs * REGISTER_BYTES);
+      if (bytes > limit) {
+        const maxCount = string ? limit - limit % 2 : Math.floor(limit / TYPE_BYTES[type]);
+        const scope = reserved ? "予約領域" : REGISTER_TYPE_NAMES[type] + "（" + (internal ? "内部専用" : access) + "）";
+        const reason = internal ? "管理表のサイズ上限（16ビット）" :
+          "Modbusの一括" + (writable ? "書き込み" : "読み出し") + "上限（" + maxRegs + "レジスタ）";
+        fail("length", scope + "の配列長は最大" + maxCount + (string ? "文字" : reserved ? "レジスタ" : "要素") +
+          "です。" + reason + "を超えています。");
+      }
+    }
     if (access === null) fail("access", "アクセス権限を選んでください。");
     if (!reserved && (access === "RO" || internal)) {
       const reason = internal ? "内部専用の行" : "Rの行";

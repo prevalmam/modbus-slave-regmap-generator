@@ -17,7 +17,7 @@ test("configuration contains only NVM size and emits no fixed slave address", ()
   assert.throws(() => core.decodeProject(document));
   const files = core.generateModbusFiles(result.validated);
   assert.doesNotMatch(files["modbus_reg_idx_slave.h"], /MODBUS_SLAVE_ADDR/);
-  assert.match(files["modbus_parser.c"], /modbus_user_accept_slave_address\(rx_buf\[0\]\)/);
+  assert.match(files["modbus_slave.c"], /modbus_user_accept_slave_address\(rx_buf\[0\]\)/);
 });
 
 test("unknown configuration fields are rejected rather than silently retained", () => {

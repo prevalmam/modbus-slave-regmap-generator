@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "factors": {
+    "updateNotify": [0, 1, 2],
+    "busyReject": [0, 1, 2],
+    "writeCheck": [0, 1, 2],
+    "groupValidate": [0, 1, 2],
+    "resetGroups": [0, 1, 2]
+  },
+  "levels": ["0件", "1件", "複数件"],
+  "quick": ["mix-00000", "mix-11111", "mix-22222", "sample", "single-string-named-on", "over-uint16_t-RW", "reject-RO-busyReject"],
+  "limits": {
+    "uint16_t": [125, 123, 32767],
+    "uint32_t": [62, 61, 16383],
+    "float": [62, 61, 16383],
+    "string": [250, 246, 65534]
+  },
+  "access": ["RO", "RW", "WO", "internal"],
+  "forbidden": {"RO":["busyReject","writeCheck"], "internal":["busyReject","writeCheck","groupValidate"]},
+  "forms": ["scalar", "array", "named"],
+  "variants": ["OperationRequest", "SystemFlags", "SystemFlags32"],
+  "coverage_pairs": [["busyReject","writeCheck"], ["groupValidate","resetGroups"], ["type","access"]]
+}

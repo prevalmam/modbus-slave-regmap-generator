@@ -5,7 +5,7 @@ const vm = require("node:vm");
 const core = require("./editor-core.cjs");
 const inspection = core.inspectProject(core.sampleProject());
 assert.equal(inspection.errors.length, 0);
-const parser = core.generateModbusFiles(inspection.validated)["modbus_parser.c"];
+const parser = core.generateModbusFiles(inspection.validated)["modbus_slave.c"];
 
 function definition(name) {
   const match = new RegExp("(?:^|\\n)(?:static\\s+)?(?:void|int|uint16_t)\\s+" + name + "\\([^;{]*\\)\\s*\\{", "m").exec(parser);
@@ -22,7 +22,7 @@ function definition(name) {
 // Execute the emitted algorithms in JS after adapting C declarations/casts.
 // C89 syntax and target-specific types are checked separately with Clang.
 function expressions(c) {
-  return c.replace(/\(const uint8_t\s*\*\)0/g, "null")
+  return c.replace(/\(void \*\)0/g, "null")
     .replace(/->/g, ".")
     .replace(/\(uint(?:8|16|32)_t\)/g, "")
     .replace(/sizeof\(frame\)/g, "frame.length")
@@ -33,22 +33,38 @@ function jsFunction(name, parameters) {
     .replace(/\bfunction\b/g, "function_code")
     .replace(/^[\s\S]*?\)\s*\{/, "function " + name + "(" + parameters + ") {")
     .replace(/\buint8_t\s+(\w+)\[(\d+)(?:U)?\];/g, "let $1 = new Uint8Array($2);")
-    .replace(/const uint8_t\s*\*data\s*=\s*\(const uint8_t\s*\*\)0;/g, "let data = null;")
+    .replace(/const uint8_t\s*\*data\s*=\s*\(void \*\)0;/g, "let data = null;")
+    .replace(/const uint8_t\s*\*data\s*=/g, "let data =")
     .replace(/&rx_buf\[(\d+)\]/g, "rx_buf.subarray($1)")
     .replace(/\(void\)/g, "")
     .replace(/\b(?:uint(?:8|16|32)_t|int)\s+(\w+)(\s*=\s*[^;]+)?;/g, "let $1$2;"));
 }
 
 const decoded = definition("decode_entry_after_value");
-const floatCase = decoded.slice(decoded.indexOf("case REG_TYPE_FLOAT:"), decoded.indexOf("case REG_TYPE_STRING:"));
-const floatLoop = floatCase.slice(floatCase.indexOf("for ("));
-const decodeFloat = new Function("data", "min_float", "max_float", "dst_float", `
-  const entry = {length: min_float.length};
-  const view = new DataView(new ArrayBuffer(4));
-  const conv = {u32: 0, get f() { view.setUint32(0, this.u32, false); return view.getFloat32(0, false); }};
-  let i;
-  ${expressions(floatLoop)}
-`);
+function numericDecoder(kind) {
+  const name = "decode_" + kind.toLowerCase() + "_entry";
+  const start = decoded.indexOf("case REG_TYPE_" + kind + "_ARRAY:");
+  assert.ok(start >= 0 && decoded.slice(start, decoded.indexOf("break;", start)).includes(name + "("));
+  const fn = definition(name);
+  const code = fn.slice(fn.indexOf("{") + 1, fn.lastIndexOf("}"))
+    .replace("uint16_t i = 0U;", "").replace("int result = 0;", "").replace("return result;", "")
+    .replace(/\b(?:uint16_t|uint32_t|float) (\w+);/g, "let $1;")
+    .replace(new RegExp("g_mb_(min|max)_" + kind.toLowerCase() + "\\[entry->value_index\\]", "g"), "entry.$1_value")
+    .replace("(void)memcpy((unsigned char *)&decoded, (unsigned char *)&wire_bits, sizeof(decoded));",
+      "view.setUint32(0, wire_bits, false); decoded = view.getFloat32(0, false);")
+    .replace(/\(void\)memcpy\(&after_value\[i \* sizeof\((\w+)\)\],\s*\(unsigned char \*\)&\1, sizeof\(\1\)\);/,
+      "dst[i] = $1;")
+    // JavaScript bitwise operators produce signed 32-bit values.
+    .replace(/value32 = ([^;]+);/, "value32 = ($1) >>> 0;");
+  return new Function("data", "min_value", "max_value", "dst", `
+    const entry = {length: dst.length, min_value, max_value};
+    const view = new DataView(new ArrayBuffer(4));
+    let i = 0, result = 0;
+    ${expressions(code)}
+    return result;
+  `);
+}
+const decodeFloat = numericDecoder("FLOAT");
 const bytes = bits => [bits >>> 24, (bits >>> 16) & 255, (bits >>> 8) & 255, bits & 255];
 function bits(value) {
   const v = new DataView(new ArrayBuffer(4));
@@ -56,13 +72,59 @@ function bits(value) {
   return v.getUint32(0, false);
 }
 function decode(values) {
-  return decodeFloat(values.flatMap(bytes), values.map(() => -100), values.map(() => 100), new Float32Array(values.length));
+  return decodeFloat(values.flatMap(bytes), -100, 100, new Float32Array(values.length));
 }
+
+test("numeric arrays share one generated pair of bounds across every element", () => {
+  const project = core.sampleProject();
+  project.registers = ["uint16_t", "uint32_t", "float"].map((type, i) =>
+    core.draftRow({name: "values_" + i, address: i * 6, type, length: 3,
+      min: 1, max: 9, default: 5, access: "RW", nvmOffset: "-"}));
+  const result = core.inspectProject(project);
+  assert.equal(result.errors.length, 0, JSON.stringify(result.errors));
+  const map = core.generateModbusFiles(result.validated)["modbus_slave.c"];
+  for (const [i, row] of project.registers.entries()) {
+    for (const prefix of ["min", "max"]) {
+      const line = map.split("\n").find(s => s.includes("/* " + prefix + "_" + row.name + " */"));
+      assert.ok(line, row.name);
+      const values = line.trim().split(", /*")[0].split(", ").map(v => Number.parseFloat(v));
+      assert.deepEqual(values, Array(3).fill(prefix === "min" ? 1 : 9));
+    }
+  }
+});
+
+test("numeric writes check both inclusive bounds at every array position", () => {
+  for (const [type, Type, low, high, wire] of [
+    ["UINT16", Uint16Array, 1, 65534, v => bytes(v).slice(2)],
+    ["UINT32", Uint32Array, 1, 0xfffffffe, bytes],
+    ["FLOAT", Float32Array, -2.5, 3.25, v => bytes(bits(v))]
+  ]) {
+    const run = numericDecoder(type);
+    const dst = new Type(3);
+    const valid = [low, high, low];
+    assert.equal(run(valid.flatMap(wire), low, high, dst), 0);
+    assert.deepEqual(Array.from(dst), valid);
+    for (const invalid of [low - 1, high + 1]) {
+      for (let index = 0; index < valid.length; ++index) {
+        const values = valid.slice();
+        values[index] = invalid;
+        assert.equal(run(values.flatMap(wire), low, high, dst), -1, type + " index " + index);
+      }
+    }
+  }
+});
 
 test("generated float decoder accepts finite bounds and normal values", () => {
   for (const value of [-100, -1, 0, 1, 100]) assert.equal(decode([bits(value)]), 0);
   assert.equal(decode([-100, 0, 100].map(bits)), 0);
 });
+test("float writes preserve both signed zeros and the exact bits of finite values", () => {
+  const words = [0, 0x80000000, 0x3f800001, 0xc0200000, 0x42c80000];
+  const dst = new Float32Array(words.length);
+  assert.equal(decodeFloat(words.flatMap(bytes), -100, 100, dst), 0);
+  assert.deepEqual(Array.from(dst, bits), words);
+});
+
 test("generated float decoder rejects positive, negative and signaling NaN encodings", () => {
   for (const value of [0x7fc00000, 0xffc00000, 0x7f800001, 0xff800001, 0x7fffffff]) {
     assert.equal(decode([value]), -1, value.toString(16));
@@ -81,6 +143,7 @@ test("generated float decoder retains range and infinity rejection", () => {
 
 const sent = [];
 const echo = vm.runInNewContext(
+  jsFunction("calculate_crc", "frame, length") + "\n" +
   jsFunction("modbus_append_crc", "frame, len_without_crc") + "\n" +
   jsFunction("modbus_send_frame", "slave_addr, frame, length") + "\n" +
   jsFunction("modbus_send_echo_response", "slave_addr, rx_buf, len") +
@@ -139,6 +202,7 @@ const validationPrefix = expressions(parseDefinition.slice(
   .replace(/\bfunction\b/g, "function_code")
   .replace(/const uint8_t\s*\*data\s*=\s*null;/g, "let data = null;")
   .replace(/\b(?:uint(?:8|16|32)_t|int)\s+(\w+)(\s*=\s*[^;]+)?;/g, "let $1$2;");
+// Return the internal valid_frame flag for the prefix, not the void API result.
 function addressGate(accept, crcResult = 1) {
   const calls = {addresses: [], crc: 0, exceptions: []};
   const events = [];
@@ -181,7 +245,7 @@ test("rejected addresses stop before CRC validation and exception responses", ()
   const gate = addressGate(address => address === 1 ? 1 : 0, 0);
   for (const address of [0, 2, 241, 255]) {
     const data = frame(8, address), before = data.slice();
-    assert.equal(gate.parse(data, data.length), undefined);
+    assert.equal(gate.parse(data, data.length), 0);
     assert.deepEqual(data, before);
   }
   assert.deepEqual(gate.calls, {addresses: [0, 2, 241, 255], crc: 0, exceptions: []});
@@ -205,7 +269,7 @@ test("address policy changes take effect on the next request without registratio
   const gate = addressGate(address => address === currentAddress ? 1 : 0);
   assert.equal(gate.parse(frame(8, 1), 8), 1);
   currentAddress = 2;
-  assert.equal(gate.parse(frame(8, 1), 8), undefined);
+  assert.equal(gate.parse(frame(8, 1), 8), 0);
   assert.equal(gate.parse(frame(8, 2), 8), 1);
   assert.deepEqual(gate.calls, {addresses: [1, 1, 2], crc: 2, exceptions: []});
 });
@@ -221,6 +285,10 @@ function parserFixture(writeResult = 0, readResult = 0) {
   const calls = {writes: [], notifications: [], sent: [], order: [], addresses: []};
   const reads = [];
   const functions = [
+    ["process_read_request", "slave_addr, rx_buf, len"],
+    ["process_single_write_request", "slave_addr, rx_buf, len"],
+    ["process_multi_write_request", "slave_addr, rx_buf, len"],
+    ["calculate_crc", "frame, length"],
     ["modbus_parse_and_reply", "rx_buf, len"],
     ["modbus_validate_crc", "frame, length"],
     ["modbus_append_crc", "frame, len_without_crc"],
@@ -467,4 +535,15 @@ test("0x03 and 0x06 retain handler errors after valid fixed-length requests", ()
   assert.equal(write.calls.writes.length, 1);
   assert.deepEqual(write.calls.notifications, []);
   assert.deepEqual(write.calls.sent[0].slice(0, 3), [1, 0x86, 6]);
+});
+
+test("decode stops on the first invalid float without touching later elements", () => {
+  const dst = new Float32Array([42, 42, 42]);
+  const data = [bits(3), bits(101), bits(7)].flatMap(bytes);
+  const guarded = new Proxy(data, {get(values, key) {
+    if (Number(key) >= 8) throw Error("Unexpected read after failure");
+    return values[key];
+  }});
+  assert.equal(decodeFloat(guarded, -100, 100, dst), -1);
+  assert.deepEqual([...dst], [3, 42, 42]);
 });

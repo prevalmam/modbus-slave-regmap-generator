@@ -1,0 +1,10 @@
+[
+  {"id":"sample","kind":"sample"},
+  {"id":"unused-bits","kind":"unused-bits"},
+  {"id":"unused-enum","kind":"unused-enum"},
+  {"id":"unused-length","kind":"unused-length"},
+  {"id":"reserved","kind":"reserved","length":125},
+  {"id":"reserved-over","kind":"reserved","length":126,"reject":"length"},
+  {"id":"odd-string","kind":"field","type":"string","length":3,"access":"RW","reject":"length"},
+  {"id":"zero-length","kind":"field","type":"uint16_t","length":0,"access":"RW","reject":"length"}
+]

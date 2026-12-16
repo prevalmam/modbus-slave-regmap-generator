@@ -1,0 +1,14 @@
+{
+  "id": "FLOW-001",
+  "name": "else if の末尾に else を置き、処理しない場合だけ @no_action を明記する",
+  "tag": "@no_action",
+  "severity": "error",
+  "engine": "cppcheck",
+  "check": {
+    "missing": "misra-c2012-15.7",
+    "empty": "slave_flow-emptyFinalElse",
+    "untagged": "slave_flow-invalidTag",
+    "conflict": "slave_flow-tagWithCode"
+  },
+  "allow_deviation": false
+}

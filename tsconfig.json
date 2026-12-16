@@ -16,6 +16,7 @@
     "src/editor/generator-templates.ts",
     "src/editor/generator.ts",
     "src/editor/nvm-generator.ts",
+    "src/editor/output.ts",
     "src/editor/enum-editor.ts",
     "src/editor/bitset-editor.ts",
     "src/editor/html-save.ts",

@@ -1,0 +1,10 @@
+{
+  "id": "FLOW-005",
+  "name": "continue 文の使用禁止",
+  "severity": "error",
+  "engine": "cppcheck",
+  "check": {
+    "continue": "slave_flow-continueStatement"
+  },
+  "allow_deviation": false
+}

@@ -9,7 +9,7 @@ function fixture(rows, reorder = table => table) {
   project.registers = rows;
   const inspection = core.inspectProject(project);
   assert.equal(inspection.errors.length, 0, JSON.stringify(inspection.errors));
-  const source = core.generateModbusFiles(inspection.validated)["modbus_parser.c"];
+  const source = core.generateModbusFiles(inspection.validated)["modbus_slave.c"];
   const table = core.generatorEntries(inspection.validated).map(entry => {
     const ram = new Uint8Array(entry.bytes), view = new DataView(ram.buffer);
     for (let i = 0; i < entry.count; i++) {
@@ -66,6 +66,13 @@ test("read retains scalar, array, float, string and reserved encodings", () => {
     0x3f, 0xc0, 0, 0, 0xc0, 0x20, 0, 0, 0xc0, 0x20, 0, 0,
     65, 66, 67, 68, 0, 0, 0, 0, 0, 0
   ])]);
+});
+
+test("float reads send the stored bits unchanged, including negative zero and NaN payloads", () => {
+  const f = fixture([row(0, "values", {type: "float", length: 3, default: 0})]);
+  f.table[0].ram_ptr.set([0, 0, 0, 0x80, 1, 0, 0x80, 0x3f, 0x34, 0x12, 0xc0, 0x7f]);
+  assert.equal(f.read(1, 0, 6), 0);
+  assert.deepEqual(f.sent, [response(1, [0x80, 0, 0, 0, 0x3f, 0x80, 0, 1, 0x7f, 0xc0, 0x12, 0x34])]);
 });
 
 test("a gap or unreadable field rejects the full range before accessing RAM", () => {
@@ -134,4 +141,47 @@ test("read removes the pointer list and sorter while keeping its transmit buffer
   assert.match(definition(source, "handle_modbus_read"), /uint8_t tx_buf\[256\];/);
   assert.doesNotMatch(definition(source, "find_read_entry_at_address"),
     /^\s*(?:const\s+)?(?:uint\d+_t|reg_table_entry_t)\s+\*?\w+\[/m);
+});
+
+test("failure during the second lookup pass never sends a partial frame", () => {
+  const f = fixture([row(10, "first"), row(11, "second")], table => {
+    let visits = 0;
+    Object.defineProperty(table[1], "modbus_addr", {get() { return ++visits === 1 ? 11 : 99; }});
+    return table;
+  });
+  assert.equal(f.read(7, 10, 2), -1);
+  assert.deepEqual(f.selected, ["first"]);
+  assert.deepEqual(f.sent, []);
+});
+
+test("read response uses a byte count and sends the length returned by the CRC helper", () => {
+  const f = fixture([row(0, "word")]);
+  const body = definition(f.source, "handle_modbus_read");
+  assert.match(body, /uint16_t used = 0U;/);
+  assert.match(body, /tx_buf\[used\] = slave_addr;\s*\+\+used;/);
+  assert.doesNotMatch(body, /-\s*tx_buf|&tx_buf\[0\]/);
+  assert.match(body, /frame_len = modbus_append_crc\(tx_buf, used\);\s*modbus_send_frame\(slave_addr, tx_buf, frame_len\);/);
+});
+
+test("an unknown type or missing backing storage suppresses the whole normal response", () => {
+  for (const type of [255, C.REG_TYPE_STRING, C.REG_TYPE_UINT32]) {
+    const f = fixture([row(10, "first"), row(11, "second")]);
+    f.table[1].type = type;
+    if (type !== 255) f.table[1].ram_ptr = null;
+    assert.equal(f.read(1, 10, 2), -1);
+    assert.deepEqual(f.sent, []);
+  }
+});
+
+test("read lookup skips internal and write-only entries before the requested address", () => {
+  const f = fixture([row("-", "private", {access: "-"}), row(1, "write_only", {access: "WO"}), row(0, "target")]);
+  assert.equal(f.read(7, 0, 1), 0);
+  assert.deepEqual(f.selected, ["target"]);
+  assert.deepEqual(f.sent, [response(7, [0x12, 0x34])]);
+});
+
+test("the read handler stays private to the parser", () => {
+  const {source} = fixture([row(0, "word")]);
+  assert.match(source, /^static int handle_modbus_read\([^;{}]*\)\s*\{/m);
+  assert.doesNotMatch(source, /^int handle_modbus_read\(/m);
 });

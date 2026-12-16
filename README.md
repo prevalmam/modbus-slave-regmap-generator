@@ -124,9 +124,13 @@ BUSYは受付時点の状態、`writeCheck`は現在値と候補値を含めた�
 | エディター | [modbus-regmap-editor.html](modbus-regmap-editor.html)をChromeまたはEdgeで開く |
 | 正本 | レジスタ定義と編集機能を含む製品用HTML。開くと保存した状態から再開 |
 | 補助入出力 | 外部ツールとの連携・新版HTMLへの移行に使うJSON |
-| 出力 | C89相当のC/H一式をZIPで保存 |
-| 組込み先 | `stdint.h`、生成コードが想定する整数型・32ビットfloat表現を扱えるC環境 |
+| 出力 | C89相当のC/HとJSON 2点をフォルダーまたはZIPに保存 |
+| 組込み先 | `stdint.h` を利用でき、1バイトが8ビットのC環境 |
+| 整数型 | `uint8_t` は `unsigned char` の別名。`uint16_t` は16ビット、`uint32_t` は32ビット |
+| 浮動小数点型 | `float` はIEEE 754の単精度形式（binary32、32ビット） |
 | 開発環境 | エディター自体を改訂する場合はNode.jsとnpmを使用 |
+
+通信応答の作成とNVMの復元では、`memcpy` で数値の格納領域にバイト列をコピーします。移植時は、組込み先の `stdint.h` で `uint8_t` が `unsigned char` の別名であることを確認してください。
 
 生成する通信処理は、CRC付きのModbus RTUフレームを扱います。RS-485のDE／RE制御、UART割込み、RTUの無通信時間によるフレーム区切りなどは、利用側が接続します。
 
@@ -140,7 +144,14 @@ BUSYは受付時点の状態、`writeCheck`は現在値と候補値を含めた�
 4. 「レジスタ」タブで番地、変数名、型、配列長、アクセス属性、値域、Default、NVMオフセットを編集します。
 5. 各行の「詳細」で書込み検証・更新通知・BUSY・グループ検証・部分初期化の所属と説明を設定します。enumやビット定義は専用タブで定義し、レジスタへ割り当てます。
 6. 「HTMLに上書き保存」またはCtrl+Sで、製品用HTMLへ編集内容を保存します。初回は保存先を選択し、以降はそのHTMLを開いて使います。
-7. 入力チェックを確認し、「C/H 一括生成」で生成内容を確認してZIPを保存します。
+7. 入力チェックを確認し、「C/H 一括生成」で内容を確認します。「出力先を選択」でフォルダーを指定し、「フォルダーに出力」を押します。「ZIPで保存」でも同じファイル一式を取得できます。
+
+「フォルダーに出力」は、対応ブラウザーで選択したフォルダーの直下に保存します。HTMLと同じ場所に置く場合も初回はそのフォルダーを選択します。ブラウザーの保存領域や許可の状態により、再選択や再許可が必要です。初回は既存ファイルと内容が一致すれば再利用し、以後は前回のハッシュと照合して変更分だけを書き込みます。手編集や削除を検出した場合は出力を止めます。差分の確認には別の空フォルダーかZIPを使ってください。前回だけのファイルは残ります。書き込みが途中で止まった場合は、出力先の内容を確認してから再実行してください。
+
+生成したC/Hに次の2ファイルを添えます。
+
+- `modbus_design_decisions.json` は「設計判断・規約対応」のシナリオと判定条件です。
+- `modbus_manifest.json` は生成ファイル名、バイト数、SHA-256、公開API、公開マクロ、利用側のフック、識別子の集計を記録します。自分自身をファイル一覧から除き、末尾の `body_sha256` にその項目を除いたJSONのハッシュを記録します。JSONはUTF-8、インデントは半角スペース2個、末尾はLFです。
 
 「HTMLに上書き保存」またはCtrl+Sでは、編集中データを含むHTMLを保存できます。初回に保存先を選ぶと、同じタブでは以後同じファイルへ上書きできます。そのHTMLを開くと保存した状態から再開できます。
 
@@ -340,7 +351,7 @@ void modbus_user_device_mode_updated(modbus_reg_update_source_t source)
 
 ### 5.7 保存用スナップショットを回収する
 
-`modbus_reg_nvm_slave.h/.c`に以下を生成します。
+`modbus_reg_nvm_slave.h` と `modbus_slave.c`に以下を生成します。
 
 | API | 動作 |
 |---|---|
@@ -510,7 +521,7 @@ Modbus番地は16ビットレジスタ単位、内部専用の番地は`-`、`nv
 
 JSONは`bitsetDefs: [{id, label, width, bits: [{bit, id, label}]}]`と、各レジスタの`valueDomain: {kind: "bitset", bitsetId, default}`で表します。配列長1の`uint16_t`／`uint32_t`へ同じ幅の定義を割り当てます。通信・RAM・NVMでは、指定した幅の整数として全ビットを扱います。
 
-`modbus_reg_bits_slave.h`へ共通の`modbus_bit_state_t`（`MODBUS_BIT_OFF`／`MODBUS_BIT_ON`）、`<定義ID>_bits_t`構造体と`<定義ID>_<識別名>_MASK`の大文字定数を生成します。構造体の各フィールドは`modbus_bit_state_t`です。実装とAPI宣言は`modbus_reg_access_slave.c/.h`に置きます。
+`modbus_reg_bits_slave.h`へ共通の`modbus_bit_state_t`（`MODBUS_BIT_OFF`／`MODBUS_BIT_ON`）、`<定義ID>_bits_t`構造体と`<定義ID>_<識別名>_MASK`の大文字定数を生成します。構造体の各フィールドは`modbus_bit_state_t`です。実装とAPI宣言は`modbus_reg_access_slave.h` と `modbus_slave.c`に置きます。
 
 | API | 動作 |
 |---|---|
@@ -533,11 +544,11 @@ JSONは`bitsetDefs: [{id, label, width, bits: [{bit, id, label}]}]`と、各レ�
 ```json
 {
   "resetGroupDefs": [
-    {"id": "mc_parameters", "label": "MC PARAMETERS"},
-    {"id": "mc_all", "label": "MC ALL"}
+    {"id": "demo_settings", "label": "DEMO SETTINGS"},
+    {"id": "demo_all", "label": "DEMO ALL"}
   ],
   "registers": [
-    {"resetGroups": ["mc_parameters", "mc_all"]}
+    {"resetGroups": ["demo_settings", "demo_all"]}
   ]
 }
 ```
@@ -577,7 +588,9 @@ modbus_write_result_t modbus_user_group_validate_alarms(
 
 `writeCheck`の検査関数には、スカラー・enumを値渡しで渡します。文字列・数値配列は、現在値と候補値それぞれの独立コピーを渡します。検査引数は呼出し中に有効で、コピーの変更は実RAMや書込み候補へ反映されません。検査の採否は戻り値で返します。
 
-生成パーサー内のグループ用コピーはunionで1領域を共有し、呼出し直前に全メンバーを設定します。レジスタ表の`ram_ptr`は、生成コード専用の内部ヘッダーで宣言します。
+グループごとに検証用のローカル変数を用意し、コールバックを呼ぶ直前に全メンバーを設定します。型別の配列と、各レジスタの先頭要素を示す`value_index`は、生成コード専用の内部ヘッダーで宣言します。
+
+通信書き込みでは、最大123レジスタ分（246バイト）の静的な作業領域に、検証中の値を要求順に保持します。数値は型に合った変数と作業領域の間で `memcpy` を使って受け渡します。全項目とグループの検証に合格してから、変更のあった項目をレジスタのRAMに反映します。
 
 ### 6.7 公開ヘッダーと内部ヘッダー
 
@@ -603,25 +616,32 @@ modbus_write_result_t modbus_user_group_validate_alarms(
 
 ### 6.10 enumヘッダーの責務分離
 
-`modbus_reg_enums_slave.h`はenum型と定数だけを公開し、通常のアクセサはこの型を使います。レジスタの生値とenumの変換宣言（`*_from_register`／`*_to_register`）と、テーブルインデックスによるenum値の検査宣言は、生成コード専用の`modbus_reg_enum_internal_slave.h`で宣言します。この内部ヘッダーはenum型ヘッダーと`stdint.h`を直接読み込みます。
+レジスタに割り当てた列挙型だけをC/Hに出力します。未割り当ての定義はHTMLと保存用JSONに残ります。最後の割り当てを外すときは、手書きコードでその型や定数を使っていないか確認してください。
+
+`modbus_reg_enums_slave.h`はenum型と定数だけを公開し、通常のアクセサはこの型を使います。レジスタの生値とenumの変換宣言（`*from_reg_*`／`*to_reg_*`）と、テーブルインデックスによるenum値の検査宣言は、生成コード専用の`modbus_reg_enum_internal_slave.h`で宣言します。この内部ヘッダーはenum型ヘッダーと`stdint.h`を直接読み込みます。
 
 生成access、parser、NVM、enumsの各実装は、内部ヘッダーを直接includeします。公開アクセサヘッダーからはenum型とtyped APIを利用でき、変換宣言は内部ヘッダー側で管理します。変換表と変換処理は生成内部で扱い、手書き側はenum型を使う公開getter／setterで値を受け渡します。
 
 ### 6.11 生成されるファイル
 
+配列長はレジスタが名前で参照する定義だけを、ビット定義はレジスタに割り当てたものだけをC/Hに出力します。未使用の定義もHTMLと保存用JSONに残ります。最後の参照を外すときは、手書きコードで使っている定数や型も確認してください。
+
 | ファイル | 役割 |
 |---|---|
-| `modbus_reg_map_slave.c/.h` | 現在値とDefault・値域・保存配置、公開の配列長／NVM定数 |
-| `modbus_reg_map_slave_internal.h` | 生成実装用のレジスタ表とRAM参照 |
+| `modbus_slave.c` | レジスタの記憶領域と全機能の実装 |
+| `modbus_reg_map_slave.h` | 公開の配列長／NVM定数 |
+| `modbus_reg_map_slave_internal.h` | 生成実装用のレジスタ表と添字 |
 | `modbus_reg_idx_slave.h` | 項目indexと配列要素index |
-| `modbus_reg_access_slave.c/.h` | 型付きgetter／setter、値域・Default取得、文字列コピー、ビット操作 |
-| `modbus_reg_update_notify_slave.c/.h` | 更新通知の宣言と振分け |
-| `modbus_reg_write_guard_slave.c/.h` | BUSY問い合わせ、単項目・グループ検証の宣言と専用型 |
-| `modbus_reg_nvm_slave.c/.h` | Default、部分初期化、保存要通知、回収・復元 |
-| `modbus_parser.c/.h` | RTUフレームの解析・検証・RAM反映・応答生成 |
-| `modbus_reg_enums_slave.c/.h` | enum定義がある場合の型・定数と変換実装 |
-| `modbus_reg_enum_internal_slave.h` | enum定義がある場合の生成実装用変換宣言 |
-| `modbus_reg_bits_slave.h` | ビット定義がある場合のOFF／ON型・専用構造体・mask定数 |
+| `modbus_reg_access_slave.h` | 型付きgetter／setter、値域・Default取得、文字列コピー、ビット操作 |
+| `modbus_reg_update_notify_slave.h` | 更新通知の宣言と振分け |
+| `modbus_reg_write_guard_slave.h` | BUSY問い合わせ、単項目・グループ検証の宣言と専用型 |
+| `modbus_reg_nvm_slave.h` | Default、部分初期化、保存要通知、回収・復元 |
+| `modbus_parser.h` | RTUフレームの解析・検証・RAM反映・応答生成 |
+| `modbus_reg_enums_slave.h` | レジスタに割り当てた列挙型・定数と変換実装 |
+| `modbus_reg_enum_internal_slave.h` | レジスタに割り当てた列挙型の生成実装用変換宣言 |
+| `modbus_reg_bits_slave.h` | ビット定義を割り当てた場合のOFF／ON型・専用構造体・mask定数 |
+
+C のコンパイル対象は `modbus_slave.c` だけです。旧版の7本（`modbus_parser.c` と `modbus_reg_{map,access,enums,nvm,update_notify,write_guard}_slave.c`）から移行する場合は、旧生成物を退避してビルド対象から外し、手書きのコールバックは維持します。フォルダー出力で旧ファイルが残る場合も、重複してリンクしないようにしてください。
 
 生成一式を揃えて組み込み、手書きは公開ヘッダーを参照します。製品側で有効にした外部コールバックには、宣言に対応する実装を用意します。
 
@@ -730,3 +750,31 @@ Copyright (c) 2025 prevalmam
 ## 10. 開発クレジット
 
 OpenAI Codexが、JSON／HTMLエディターとC/H生成機能の実装、公開APIの設計、検証、ドキュメント作成を支援しています。
+
+## 11. 生成コードの品質について
+
+### 生成コードの設計方針
+
+| 項目 | 方針 |
+|---|---|
+| コーディング規約 | MISRA C:2012を参考に静的解析を行い、指摘を是正する |
+| 動的メモリ確保 | ヒープを使用しない |
+| `goto`文 | 使用しない |
+| `continue`文 | 使用しない |
+| 制御構造のネスト | 関数内で最大3段とする（生成器独自の上限） |
+| `return`文 | 関数の途中で戻らず、戻り口を末尾の1か所にまとめる |
+| 波括弧 | 条件分岐やループの本体を `{ }` で囲む |
+| `else if`の連鎖 | 末尾に `else` を置く |
+| `switch`文 | `default` を設け、`case` から独立させる |
+| 列挙型の分岐 | 全列挙子を名前で明示する。同じ処理の `case` はまとめられる |
+| 処理しない分岐 | 最終の `else`、`default`、列挙型の `case` に `/* @no_action */` と明記する |
+
+ネストは、条件分岐やループが入れ子になるたびに1段と数えます。例えば、`for` の中に `if` があり、その中に `switch` があれば3段です。同じ階層に続く `else if` や `switch` 内の `case` は段数に加えません。
+
+### 検査と設計判断
+
+生成器の開発時に、サンプルと合成データから生成したC/Hを機械的に検査し、振る舞いを確認する回帰テストを行います。検査キットは `quality/` に同梱しています。実行方法は `quality/README.txt` を参照してください。通常のレジスタ編集やC/H出力では、検査キットは起動しません。
+
+設計上の理由から指摘を許容する場合は、その理由と適用条件を「設計判断・規約対応」タブに記載しています。規則を選ぶと、具体的な判断例を確認できます。
+
+本生成器はMISRA C:2012への完全準拠を保証するものではありません。最終的な適合性の判断および必要な逸脱の承認は、利用プロジェクトで行ってください。

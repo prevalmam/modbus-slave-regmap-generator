@@ -24,18 +24,19 @@ function adapt(source, name, parameters) {
     .replace(/&cursor\b/g, "cursor")
     .replace(/\*cursor\b/g, "cursor.value")
     .replace(/\(cursor - 1U\)/g, "(cursor.value - 1U)")
-    .replace(/union \{ float f; uint32_t u; \} u32f;/, "let u32f = {};")
-    .replace(/memcpy\(&v, &src\[j \* 2\], sizeof\(v\)\);/g, "v = littleEndian(src, j * 2, 2);")
-    .replace(/memcpy\(&v, &src\[j \* 4\], sizeof\(v\)\);/g, "v = littleEndian(src, j * 4, 4);")
-    .replace(/memcpy\(&u32f\.f, &src\[j \* 4\], sizeof\(float\)\);/g, "u32f.u = littleEndian(src, j * 4, 4);")
-    .replace(/\(const reg_table_entry_t \*\)0/g, "null")
+    .replace("uint16_t used = 0U;", "let offset = {value: 0};")
+    .replace(/&used\b/g, "offset")
+    .replace(/\bused\b/g, name === "handle_modbus_read" ? "offset.value" : "used")
+    .replace(/\*position\b/g, "position.value")
+    .replace("const unsigned char *src;", "let src;")
+    .replace("g_mb_ram_uint16[entry->value_index + j]", "littleEndian(modbus_reg_bytes(entry), j * 2, 2)")
+    .replace(/memcpy\(\(unsigned char \*\)&v, &src\[j \* 4U\], sizeof\(v\)\);/g, "v = littleEndian(src, j * 4, 4);")
+    .replace(/\(void \*\)0/g, "null")
     .replace(/\(const uint8_t \*\)/g, "")
     .replace(/&g_reg_table_slave\[/g, "g_reg_table_slave[")
-    .replace(/p = &tx_buf\[0\];/g, "p = 0;")
-    .replace(/\*p\+\+/g, "tx_buf[p++]")
-    .replace(/p - tx_buf/g, "p")
     .replace(/\b(?:const )?(?:uint(?:8|16|32)_t|reg_table_entry_t|int)\s*\*?\s*(\w+)(\s*=\s*[^;]+)?;/g, "let $1$2;")
     .replace(/->/g, ".")
+    .replace(/\(uint16_t\)\(expected \+ \((entry\.size \/ MODBUS_REG_SIZE_BYTES)\)\)/g, "((expected + ($1)) & 65535)")
     .replace(/\(uint16_t\)\(([^()]*)\)/g, "(($1) & 65535)")
     .replace(/\(uint(?:8|16|32)_t\)/g, "")
     .replace(/\(void\)/g, "")
@@ -60,7 +61,7 @@ function readRuntime(source, entries) {
     return target[key];
   }}));
   const context = vm.createContext({
-    ...constants, Uint8Array,
+    ...constants, Uint8Array, modbus_reg_bytes: entry => entry.ram_ptr,
     g_reg_table_slave: table, g_reg_table_slave_size: table.length,
     littleEndian(src, offset, size) {
       assert.ok(offset >= 0 && offset + size <= src.length, "RAM read bounds");
@@ -75,6 +76,8 @@ function readRuntime(source, entries) {
   });
   for (const [name, args] of [
     ["find_read_entry_at_address", "address, end_addr, cursor"],
+    ["append_read_entry", "entry, tx_buf, position"],
+    ["calculate_crc", "frame, length"],
     ["modbus_append_crc", "frame, len_without_crc"],
     ["modbus_send_frame", "slave_addr, frame, length"],
     ["handle_modbus_read", "slave_addr, start_addr, num_regs"]

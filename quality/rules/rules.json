@@ -1,0 +1,11 @@
+{
+  "id": "MEM-001",
+  "name": "ヒープ使用禁止",
+  "severity": "error",
+  "engine": "cppcheck",
+  "check": {
+    "diagnostic": "misra-c2012-21.3",
+    "functions": ["malloc", "calloc", "realloc", "free"]
+  },
+  "allow_deviation": false
+}
