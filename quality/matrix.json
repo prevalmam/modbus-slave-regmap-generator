@@ -8,7 +8,12 @@
     "resetGroups": [0, 1, 2]
   },
   "levels": ["0件", "1件", "複数件"],
-  "quick": ["mix-00000", "mix-11111", "mix-22222", "sample", "single-string-named-on", "over-uint16_t-RW", "reject-RO-busyReject"],
+  "quick": [
+    "mix-00000", "mix-11111", "mix-22222", "mix-01201",
+    "mix-20120", "sample", "profile-A-2", "profile-B-2",
+    "profile-C-2", "profile-D-2", "single-string-named-on", "array-multi",
+    "array-100-2", "max-uint16_t-RW", "over-uint16_t-RW", "reject-RO-busyReject"
+  ],
   "limits": {
     "uint16_t": [125, 123, 32767],
     "uint32_t": [62, 61, 16383],

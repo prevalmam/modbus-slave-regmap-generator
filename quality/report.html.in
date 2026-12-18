@@ -71,6 +71,7 @@ small,#tip{font-size:var(--font-size-small)}
 code,pre,[data-ui-role]{font-family:var(--font-mono)}
 strong[data-status="FAIL"],strong[data-status="INCOMPLETE"],tr[data-status="FAIL"] td:first-child,tr[data-status="INCOMPLETE"] td:first-child{color:var(--color-red)}
 button,select{height:var(--ui-control);border:var(--ui-table-line) solid var(--color-gray);border-radius:0;cursor:pointer}
+nav{flex-wrap:wrap}
 button{width:var(--ui-button);border:0;border-bottom:var(--ui-accent) solid var(--color-white)}
 button[aria-pressed=true]{font-weight:bold;border-bottom-color:var(--color-black)}
 select{width:var(--ui-filter)}
@@ -90,6 +91,7 @@ tbody tr:focus-visible{outline:var(--ui-table-line) solid var(--color-black);out
 <div id="counts"></div>
 <nav aria-label="表示">
 <button data-ui-type="view">構成別</button><button data-ui-type="view">指摘別</button><button data-ui-type="view">網羅状況</button>
+<button data-ui-type="view">分類別</button><button data-ui-type="view">生成器照合</button>
 <select id="filter" data-ui-type="filter" aria-label="判定で絞り込み"></select>
 <small id="tip"></small>
 </nav>
@@ -317,9 +319,11 @@ const tabs=Array.from(document.querySelectorAll("button"));
 const cols=[
   [["判定","category"],["構成 ID","identifier"],["不合格","integer"],["要確認","integer"],["許容","integer"],["内容","text"]],
   [["判定","category"],["診断 ID","identifier"],["ファイル","identifier"],["構成数","integer"],["件数","integer"],["根拠","text"]],
-  [["対象","text"],["確認済","integer"],["全体","integer"],["未確認","integer"]]
+  [["対象","text"],["確認済","integer"],["全体","integer"],["未確認","integer"]],
+  [["実施状況","category"],["分類","text"],["不合格","integer"],["要確認","integer"],["許容","integer"]],
+  [["判定","category"],["検査 ID","identifier"],["照合内容","text"],["対象構成","integer"],["照合対象","integer"],["不一致","integer"],["未実施構成","integer"]]
 ];
-const names={updateNotify:"更新通知",busyReject:"BUSY",writeCheck:"書き込み判定",groupValidate:"グループ検証",resetGroups:"部分初期化",
+const names={profile:"通信・NVMの構成",updateNotify:"更新通知",busyReject:"BUSY",writeCheck:"書き込み判定",groupValidate:"グループ検証",resetGroups:"部分初期化",
   type:"型",access:"アクセス",form:"配列長指定",boundary:"境界値",variant:"列挙・ビット定義",unused:"未使用定義",reserved:"予約領域",nvm:"NVM"};
 const translate=s=>s.split(" × ").map(x=>names[x]||x).join(" × ");
 const compact=s=>s.length>46?s.slice(0,45)+"…":s;
@@ -331,18 +335,24 @@ for(const key of ["ALL",...order.slice(0,4)]){
  label.append(key==="ALL"?"全構成 ":labels[key]+" ",n);byId("counts").append(label);
 }
 const statusOrder=(a,b)=>order.indexOf(a.status)-order.indexOf(b.status);
-const notices={uninitvar:"初期化前の参照候補",variableScope:"変数の有効範囲",unassignedVariable:"未代入の変数",
+const notices={"register-array-bounds":"レジスタ配列の境界", "write-check-count":"書き込み検査の配列と件数",
+ "clang-pointer-order":"ポインタの大小比較","clang-pointer-subtract":"ポインタ同士の減算",
+ "variadic-source":"可変長引数の機能","clang-variadic":"可変長引数の宣言","clang-switch-break":"switch の分岐末尾に無条件の break がない",
+ "misra-c2012-16.1":"switch 本体の構成","misra-c2012-16.2":"分岐ラベルの位置",
+ "misra-c2012-16.3":"switch 分岐の終端","misra-c2012-16.5":"default の位置","misra-c2012-16.7":"真偽値による switch",
+ "clang-loop-break":"break によるループの途中終了","clang-for-counter-write":"for 本体でのカウンタ変更","clang-for-condition-write":"for 本体での終了条件の変更","clang-for-flag-review":"終了フラグの型を確認","clang-constant-condition":"定数だけで決まる条件","clang-non-boolean-condition":"真偽を明示しない条件","clang-assignment-value":"代入結果の利用","clang-short-circuit-call":"短絡評価の右辺での関数呼び出し","clang-comma-operator":"カンマ演算子の使用","misra-c2012-12.4":"符号なし整数の定数式が範囲外","register-enum-lookup":"列挙型の変換表または検索手順の不一致",uninitvar:"初期化前の参照候補",variableScope:"変数の有効範囲",unassignedVariable:"未代入の変数",
  "misra-c2012-16.6":"分岐の少ない switch","misra-c2012-2.7":"未使用の引数","misra-c2012-2.3":"未使用の型名",
  "misra-c2012-2.4":"未使用の型定義","misra-c2012-2.5":"未使用マクロ","misra-c2012-8.7":"外部参照の確認",
  normalCheckLevelMaxBranches:"解析分岐数の上限通知"};
 const records=d.cases.map((c,i)=>({status:c.status,values:[labels[c.status],c.id,...["FAIL","REVIEW","ACCEPTED"].map(k=>String(c.counts?.[k]||0)),
- compact(!c.complete?c.reason:c.spec.regression||c.reason)],detail(){
+ compact(!c.complete?c.reason:c.spec.regression||c.spec.reason||c.reason)],detail(){
  const lines=d.rows[i].map(([idx,l,col,s])=>{const g=d.groups[idx];return [g.status,
  labels[g.status]+"  "+g.diagnostic+"  "+(g.file||"全体")+"  "+l+" 行 "+col+" 列  "+g.reason+"\n    "+s]});
  const levels=Object.entries(c.levels||{}).map(([k,v])=>names[k]+" "+(v===2?"複数":v)).join("　");
- const detail=c.spec.regression ? c.reason+"　"+c.spec.regression:c.reason;
+ const checks=Object.entries(c.generator_checks||{}).map(([id,v])=>id+"　"+labels[v.status]+"　対象 "+v.targets+" 件　不一致 "+v.findings+" 件");
+ const detail=[c.profile && "構成 "+c.profile,c.reason,c.spec.reason,c.spec.regression].filter(Boolean).join("　");
  return [c.id+"　"+labels[c.status],detail,
- [levels,JSON.stringify(c.spec),...(c.errors||[]).map(e=>e.text),...(c.warnings||[]),...lines.sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0])).map(x=>x[1])].join("\n")];
+ [levels,...checks,JSON.stringify(c.spec),...(c.errors||[]).map(e=>e.text),...(c.warnings||[]),...lines.sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0])).map(x=>x[1])].join("\n")];
 }})).sort(statusOrder);
 const groups=d.groups.map((g,idx)=>({status:g.status,values:[labels[g.status],g.diagnostic,g.file||"全体",String(g.cases.length),String(g.hits),g.reason],detail(){
  const lines=d.rows.flatMap((set,i)=>set.filter(x=>x[0]===idx).map(([,l,col,s])=>d.cases[i].id+"　"+l+" 行 "+col+" 列　"+s));
@@ -351,6 +361,23 @@ const groups=d.groups.map((g,idx)=>({status:g.status,values:[labels[g.status],g.
 const coverage=d.coverage.map(x=>({status:"",values:[translate(x.name),String(x.covered),String(x.total),String(x.total-x.covered)],detail(){
  return [translate(x.name),"未確認の組み合わせ。件数の 2 は複数件を表します。",x.missing.length?x.missing.map(a=>a.join(" × ")).join("\n"):"全条件を確認しました。"];
 }}));
+const families=Object.entries(d.families).map(([key,f])=>({
+ status:f.status,values:[labels[f.status],f.name,...["FAIL","REVIEW","ACCEPTED"].map(s=>String(f.counts[s]||0))],
+ detail(){
+  const items=d.groups.filter(g=>g.family===key).map(g=>labels[g.status]+"　"+g.diagnostic+"　"+g.hits+" 件　"+g.reason);
+  if(key==="generator")items.unshift(...Object.entries(d.generator_checks).map(([id,v])=>id+"　"+v.name+"　"+labels[v.status]));
+  return [f.name,labels[f.status],items.join("\n")||(key==="barr"?"採用項目は手動で確認します。":"この分類の指摘はありません。")];
+ }}));
+const checks=Object.entries(d.generator_checks).map(([id,v])=>({
+ status:v.status,values:[labels[v.status],id,v.name,...[v.applicable,v.targets,v.findings,v.missing].map(String)],
+ detail(){
+  const lines=d.cases.filter(c=>!c.spec.reject).map(c=>{
+   const x=c.generator_checks?.[id];
+   return c.id+"　"+(x?labels[x.status]+"　対象 "+x.targets+" 件　不一致 "+x.findings+" 件":"未実施");
+  });
+  return [id+"　"+v.name,"対象なし "+v.not_applicable+" 構成。入力時に拒否する試験は集計から除きます。",lines.join("\n")];
+ }}));
+const views=[records,groups,coverage,families,checks];
 let mode=0;
 function show(tr,record){
  for(const el of body.querySelectorAll('[aria-selected=true]'))el.setAttribute('aria-selected','false');
@@ -359,7 +386,7 @@ function show(tr,record){
  byId("detail").scrollTop=0;
 }
 function draw(){
- const all=[records,groups,coverage][mode], rows=all.filter(r=>!filter.value||r.status===filter.value);
+ const all=views[mode], rows=all.filter(r=>!filter.value||r.status===filter.value);
  table.tHead.replaceChildren();body.replaceChildren();byId("list").scrollTop=0;byId("list").scrollLeft=0;
  const h=table.tHead.insertRow();
  for(const [label,t] of cols[mode]){const th=document.createElement("th");th.scope="col";th.dataset.columnType=t;th.textContent=label;h.append(th)}
@@ -376,8 +403,8 @@ function draw(){
 function select(i){
  mode=i;tabs.forEach((b,j)=>b.setAttribute("aria-pressed",String(i===j)));
  filter.replaceChildren(new Option("すべて",""));filter.disabled=i===2;
- if(i!==2)for(const k of order.filter(k=>[records,groups][i].some(r=>r.status===k)))filter.add(new Option(labels[k],k));
- byId("tip").textContent=["行を選択して詳細を表示。右の3列は指摘数","診断・ファイル・根拠別に集計","解析完了または期待どおりの拒否を集計"][i];
+ if(i!==2)for(const k of [...order,"NOT_APPLICABLE","NOT_RUN","CHECKED"].filter(k=>views[i].some(r=>r.status===k)))filter.add(new Option(labels[k],k));
+ byId("tip").textContent=["行を選択して詳細を表示。右の3列は指摘数","診断・ファイル・根拠別に集計","解析完了または期待どおりの拒否を集計","指摘数を分類別に表示。未実施は合否の対象外","対象は列挙型・数値配列・書き込み検査の延べ数"][i];
  draw();
 }
 tabs.forEach((b,i)=>b.onclick=()=>select(i));filter.onchange=draw;select(0);

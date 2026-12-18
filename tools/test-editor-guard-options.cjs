@@ -23,15 +23,16 @@ for (const type of ["uint16_t", "uint32_t", "float", "string"]) {
           assert.equal(result.errors.length, 0, label + JSON.stringify(result.errors));
           const files = core.generateModbusFiles(result.validated);
           const guard = files["modbus_reg_write_guard_slave.h"];
+          const busy = files["modbus_reg_busy_slave.h"];
           const idx = files["modbus_reg_idx_slave.h"];
           const notify = files["modbus_reg_update_notify_slave.h"];
           const parser = files["modbus_slave.c"].split("/* --- Protocol parser --- */")[1];
           for (const file of ["modbus_slave.c", "modbus_reg_map_slave_internal.h"]) {
             assert.equal(files[file].includes("modbus_string_field_length("), string, label);
-            assert.ok(files[file].includes("modbus_string_field_is_valid("), label);
+            assert.equal(files[file].includes("modbus_string_field_is_valid("), file === "modbus_slave.c", label);
           }
-          assert.equal(guard.includes("#define MB_TRUE "), busyReject || group, label);
-          assert.equal(guard.includes("modbus_user_is_busy_Field("), busyReject, label);
+          assert.equal(busy.includes("#define MB_TRUE "), busyReject || group, label);
+          assert.equal(busy.includes("modbus_user_is_busy_Field("), busyReject, label);
           assert.equal(files["modbus_slave.c"].includes("switch (reg_table_index)"), busyReject, label);
           assert.equal(notify.includes("} modbus_reg_update_source_t;"), updateNotify, label);
           for (const file of [notify, ...files["modbus_slave.c"].split("/* --- Register access --- */")]) {
@@ -49,7 +50,7 @@ for (const type of ["uint16_t", "uint32_t", "float", "string"]) {
           assert.equal(files["modbus_slave.c"].includes("modbus_string_view_t"), string && writeCheck, label);
           assert.match(idx, /^#define MODBUS_IDX_Field\s+\(0\)$/m, label);
           assert.doesNotMatch(idx, /MODBUS_IDX_Field_\d/, label);
-          const size = "sizeof(" + (string ? "char" : type) + ")" +
+          const size = "sizeof(" + (string ? "char" : type === "float" ? "modbus_float32_t" : type) + ")" +
             (length === 1 ? "" : " * " + (length === 4 ? "4U" : length));
           assert.ok(files["modbus_slave.c"].includes("        " + size + ","), label);
         }
@@ -59,24 +60,27 @@ for (const type of ["uint16_t", "uint32_t", "float", "string"]) {
 }
 
 test("unsigned lower bounds are kept exactly for the mapped integer types", () => {
-  for (const types of [["uint16_t"], ["uint32_t"], ["uint16_t", "uint32_t"], ["float"]]) {
+  for (const persistent of [false, true]) for (const types of [["uint16_t"], ["uint32_t"], ["uint16_t", "uint32_t"], ["float"]]) {
     const p = core.sampleProject();
     p.registers = types.map((type,i) => core.draftRow({type, name: "Field"+i, address: 4*i,
-      min: 1, max: 8, default: 2, nvmOffset: "-"}));
+      min: 1, max: 8, default: 2, nvmOffset: persistent ? 4*i : "-"}));
     const result = core.inspectProject(p);
     assert.equal(result.errors.length, 0, JSON.stringify(result.errors));
     const files = core.generateModbusFiles(result.validated);
     const [nvm, parser] = files["modbus_slave.c"].split("/* --- Nonvolatile storage --- */")[1].split("/* --- Protocol parser --- */");
     for (const width of [16,32]) {
       const active = types.includes("uint"+width+"_t");
-      const check = nvm.split("static uint8_t validate_u"+width+"_data(")[1].split("return valid;")[0];
       assert.equal(parser.includes("value"+width+" < min"+width), active);
-      assert.equal(check.includes("value < min_value"), active);
       assert.ok(parser.includes("value"+width+" > max"+width));
+      const min = "g_mb_min_uint"+width+"[entry->value_index]";
+      assert.equal(parser.includes(min), active);
+      const validator = "validate_u"+width+"_data(";
+      assert.equal(nvm.includes(validator), persistent);
+      if (!persistent) continue;
+      const check = nvm.split("static modbus_uint8_t "+validator)[1].split("return valid;")[0];
+      assert.equal(check.includes("value < min_value"), active);
       assert.ok(check.includes("value > max_value"));
-      for (const source of [parser,check]) {
-        assert.equal(source.includes("g_mb_min_uint"+width+"[entry->value_index]"), active);
-      }
+      assert.equal(check.includes(min), active);
     }
   }
 });
@@ -132,13 +136,14 @@ test("array setters check indices and only the unsigned bounds inside the type l
         const result = core.inspectProject(project);
         assert.deepEqual(Array.from(result.errors), []);
         const source = core.generateModbusFiles(result.validated)["modbus_slave.c"];
-        const setter = source.split("int set_Field(")[1].split("\n}")[0];
+        const setter = source.split("int16_t set_Field(")[1].split("\n}")[0];
         const lower = type === "float" || min !== 0;
         const upper = type === "float" || max !== limit;
         assert.equal(setter.includes(" min = g_mb_min_"), lower);
         assert.equal(setter.includes(" max = g_mb_max_"), upper);
         const check = setter.match(/^    if (.*)$/m)[1];
-        if (lower && upper) assert.equal(check, "((index < 4U) && !((value < min) || (value > max)))");
+        if (type === "float") assert.equal(check, "((index < 4U) && (value >= min) && (value <= max))");
+        else if (lower && upper) assert.equal(check, "((index < 4U) && !((value < min) || (value > max)))");
         else if (lower) assert.equal(check, "((index < 4U) && (value >= min))");
         else if (upper) assert.equal(check, "((index < 4U) && (value <= max))");
         else assert.equal(check, "(index < 4U)");

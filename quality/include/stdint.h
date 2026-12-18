@@ -1,4 +1,4 @@
-/* Cppcheck model only. */
+/* Static analysis only. */
 #ifndef ANALYSIS_STDINT_H
 #define ANALYSIS_STDINT_H
 typedef signed char int8_t;

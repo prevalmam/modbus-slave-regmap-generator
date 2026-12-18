@@ -1,0 +1,40 @@
+{
+  "NAME-004": {
+    "scope": "configuration",
+    "severity": "warning",
+    "lowercase": true,
+    "remove": "_",
+    "replace": [["rn", "m"], ["o", "0"], ["i", "1"], ["l", "1"], ["s", "5"], ["z", "2"], ["h", "n"], ["b", "8"]]
+  },
+  "keywords": "auto break case char const continue default do double else enum extern float for goto if inline int long register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while",
+  "functions": [
+    "abort abs acos asctime asin atan atan2 atexit atof atoi atol bsearch calloc ceil",
+    "clearerr clock cos cosh ctime difftime div exit exp fabs fclose feof ferror fflush",
+    "fgetc fgetpos fgets floor fmod fopen fprintf fputc fputs fread free freopen frexp",
+    "fscanf fseek fsetpos ftell fwrite getc getchar getenv gets gmtime isalnum isalpha",
+    "iscntrl isdigit isgraph islower isprint ispunct isspace isupper isxdigit labs ldexp",
+    "ldiv localeconv localtime log log10 longjmp malloc mblen mbstowcs mbtowc memchr",
+    "memcmp memcpy memmove memset mktime modf perror pow printf putc putchar puts qsort",
+    "raise rand realloc remove rename rewind scanf setbuf setjmp setlocale setvbuf",
+    "signal sin sinh sprintf sqrt srand sscanf strcat strchr strcmp strcoll strcpy",
+    "strcspn strerror strftime strlen strncat strncmp strncpy strpbrk strrchr strspn",
+    "strstr strtod strtok strtol strtoul strxfrm system tan tanh time tmpfile tmpnam",
+    "tolower toupper ungetc vfprintf vprintf vsprintf wcstombs wctomb"
+  ],
+  "names": [
+    "assert errno EDOM ERANGE HUGE_VAL FLT_ROUNDS FLT_RADIX CHAR_BIT CHAR_MIN CHAR_MAX MB_LEN_MAX",
+    "size_t ptrdiff_t wchar_t div_t ldiv_t va_list jmp_buf sig_atomic_t fpos_t FILE clock_t time_t tm lconv",
+    "NULL offsetof va_arg va_start va_end stdin stdout stderr EOF FILENAME_MAX FOPEN_MAX BUFSIZ L_tmpnam TMP_MAX SEEK_SET SEEK_CUR SEEK_END",
+    "EXIT_SUCCESS EXIT_FAILURE RAND_MAX MB_CUR_MAX SIGABRT SIGFPE SIGILL SIGINT SIGSEGV SIGTERM SIG_DFL SIG_ERR SIG_IGN CLOCKS_PER_SEC",
+    "CHAR_MAX SCHAR_MAX SCHAR_MIN UCHAR_MAX SHRT_MIN SHRT_MAX USHRT_MAX INT_MIN INT_MAX UINT_MAX LONG_MIN LONG_MAX ULONG_MAX LLONG_MIN LLONG_MAX ULLONG_MAX",
+    "SIZE_MAX PTRDIFF_MIN PTRDIFF_MAX WCHAR_MIN WCHAR_MAX WINT_MIN WINT_MAX SIG_ATOMIC_MIN SIG_ATOMIC_MAX"
+  ],
+  "patterns": [
+    "^(?:FLT|DBL|LDBL)_(?:MANT_DIG|DIG|MIN_EXP|MIN_10_EXP|MAX_EXP|MAX_10_EXP|MIN|MAX|EPSILON)$",
+    "^u?int[a-zA-Z0-9_]*_t$",
+    "^U?INT(?:[A-Z0-9_]*_)(?:MAX|MIN|C)$"
+  ],
+  "external": [
+    "^(?:mem|str|wcs|is|to)[a-z]"
+  ]
+}

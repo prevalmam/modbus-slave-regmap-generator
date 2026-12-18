@@ -34,8 +34,8 @@ test("group callback payload owns scalar, array, string and enum values", () => 
   assert.match(payload, /char text\[6U\];/);
   assert.match(payload, /modbus_operation_request_t mode;/);
   assert.ok(!h.includes("modbus_reg_snapshot_t"));
-  assert.match(c, /memcpy\(\(unsigned char \*\)validation_copy.array, plan->snapshot.array, sizeof\(validation_copy.array\)\)/);
-  assert.match(c, /memcpy\(\(unsigned char \*\)validation_copy.text, plan->snapshot.text, sizeof\(validation_copy.text\)\)/);
+  assert.match(c, /memmove\(\(modbus_uint8_t \*\)validation_copy.array, plan->snapshot.array, sizeof\(validation_copy.array\)\)/);
+  assert.match(c, /memmove\(\(modbus_uint8_t \*\)validation_copy.text, plan->snapshot.text, sizeof\(validation_copy.text\)\)/);
   assert.match(c, /modbus_user_group_validate_mixed\(&validation_copy\)/);
   assert.match(c, /modbus_mixed_after_t validation_copy;/);
   assert.ok(!c.includes("modbus_user_group_validate_mixed(&snapshot)"));
@@ -48,11 +48,11 @@ test("numeric group members copy current or candidate bytes into the typed callb
       access: "RW", nvmOffset: 0, groupValidate: "mixed"})];
     const f = files(p);
     const c = f["modbus_slave.c"];
-    assert.ok(f["modbus_reg_write_guard_slave.h"].includes(type + " reading;"));
-    assert.match(c, /const unsigned char \*reading;/);
-    assert.ok(c.includes("snapshot->reading = (const unsigned char *)&g_mb_ram_" + type.replace("_t", "") + "[MB_I0_reading];"));
+    assert.ok(f["modbus_reg_write_guard_slave.h"].includes((type === "float" ? "modbus_float32_t" : type) + " reading;"));
+    assert.match(c, /const modbus_uint8_t \*reading;/);
+    assert.ok(c.includes("snapshot->reading = (const modbus_uint8_t *)&g_mb_ram_" + type.replace("_t", "") + "[MB_I0_reading];"));
     assert.ok(c.includes("plan->snapshot.reading = after_value;"));
-    assert.ok(c.includes("(void)memcpy((unsigned char *)&validation_copy.reading, plan->snapshot.reading, sizeof(validation_copy.reading));"));
+    assert.ok(c.includes("(void)memmove((modbus_uint8_t *)&validation_copy.reading, plan->snapshot.reading, sizeof(validation_copy.reading));"));
     assert.ok(!c.includes("*plan->snapshot.reading"));
   }
 });
@@ -61,8 +61,8 @@ test("individual string and array checks receive independent current and candida
   const c = files(fixture())["modbus_slave.c"];
   assert.match(c, /char current_data\[6U\];\s*char new_data\[6U\];/);
   assert.match(c, /uint32_t current_value\[2U\];\s*uint32_t new_value\[2U\];/);
-  assert.match(c, /memcpy\(\(unsigned char \*\)new_data, after_value, sizeof\(new_data\)\)/);
-  assert.match(c, /memcpy\(\(unsigned char \*\)new_value, after_value, sizeof\(new_value\)\)/);
+  assert.match(c, /memmove\(\(modbus_uint8_t \*\)new_data, after_value, sizeof\(new_data\)\)/);
+  assert.match(c, /memmove\(\(modbus_uint8_t \*\)new_value, after_value, sizeof\(new_value\)\)/);
 });
 
 test("plain groups also reserve their public value-copy type name", () => {
@@ -77,7 +77,7 @@ test("no validation groups omit the internal snapshot and its placeholder", () =
   for (const row of p.registers) row.groupValidate = "-";
   const f = files(p);
   assert.ok(!f["modbus_reg_write_guard_slave.h"].includes("modbus_reg_snapshot_t"));
-  assert.doesNotMatch(f["modbus_slave.c"], /modbus_reg_snapshot_t|record_group_write|const uint8_t \*unused;/);
+  assert.doesNotMatch(f["modbus_slave.c"], /modbus_reg_snapshot_t|record_group_write|const modbus_uint8_t \*unused;/);
   assert.doesNotMatch(f["modbus_reg_write_guard_slave.h"], /modbus_user_group_validate_mixed/);
 });
 
@@ -103,7 +103,7 @@ test("write helpers have a single exit; only the commit stage changes RAM or mar
     const body = match[1], commit = name === "commit_write_values";
     assert.equal((body.match(/\breturn\b/g) || []).length, commit ? 0 : 1, name);
     if (!commit) assert.match(body, /return result;\s*$/);
-    assert.equal(body.includes("memcpy(ram,"), commit);
+    assert.equal(body.includes("memmove(ram,"), commit);
     assert.equal(body.includes("modbus_reg_nvm_mark_dirty()"), commit);
   }
 });
@@ -140,7 +140,7 @@ test("group validation stops on a bad enum conversion or first rejected group", 
     modbus_from_reg_operation_request: (raw, output) => { calls.push("convert"); output.v = raw; return raw < 3 ? 1 : 0; },
     modbus_user_group_validate_mixed: group => { calls.push("mixed"); return group.number === 9 ? 3 : 0; },
     modbus_user_group_validate_other: () => { calls.push("other"); return 0; },
-    memcpy: () => {}, normalize_user_write_result: value => value
+    memmove: () => {}, normalize_user_write_result: value => value
   });
   const body = require("./write-test-support.cjs").writeBody(source, "validate_write_groups")
     .replace("validation_copy.mode)", "(validation_copy.mode = {}))")

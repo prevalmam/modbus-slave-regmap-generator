@@ -1,0 +1,7 @@
+{
+  "id": "NUM-001",
+  "engine": "python",
+  "check": "octal-integer",
+  "severity": "error",
+  "allow_deviation": false
+}

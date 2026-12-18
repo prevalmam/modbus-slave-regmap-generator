@@ -1,0 +1,7 @@
+{
+  "id": "FLOW-008",
+  "engine": "clang",
+  "check": "BinaryOperator.logical-rhs-no-call",
+  "severity": "error",
+  "allow_deviation": false
+}

@@ -1,0 +1,7 @@
+{
+  "id": "COMMENT-001",
+  "engine": "python",
+  "check": "commented-code",
+  "severity": "error",
+  "allow_deviation": false
+}

@@ -1,0 +1,7 @@
+{
+  "id": "FLOW-007",
+  "engine": "clang",
+  "check": "BreakStmt.switch-only",
+  "severity": "error",
+  "allow_deviation": false
+}

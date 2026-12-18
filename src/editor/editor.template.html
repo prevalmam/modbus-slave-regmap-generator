@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Modbus レジスタマップエディター</title>
+<title>【配列別の開始位置・実験版】Modbus レジスタマップエディター</title>
 <style id="design-tokens">
 :root {
   --color-white: #FFFFFF;
@@ -180,6 +180,8 @@ main.wrap {
 .readme-article table { display: block; width: max-content; max-inline-size: 100%; overflow: auto; margin-block: var(--space-16); }
 .readme-article :is(th, td) { padding: var(--space-4) var(--space-8); text-align: start; }
 .readme-article th { position: static; }
+.readme-article table[data-table-type="record"]:not(.after-legend) thead th { border-top: var(--ui-table-line) solid var(--color-black); }
+.readme-article table[data-table-type="record"] tbody tr:last-child td { border-bottom: var(--ui-table-line) solid var(--color-black); }
 #register-panel, #detail-dialog { --flag-badge-size: 16px; }
 #register-panel { width: fit-content; max-width: 100%; margin-inline: auto; }
 .config {
@@ -704,7 +706,7 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
 
   <div class="editor-panel" id="register-panel" role="tabpanel" aria-labelledby="register-tab">
   <section class="config" aria-label="基本設定">
-    <label>NVMサイズ <input id="nvm-size" inputmode="numeric" class="mono"> B</label>
+    <label title="NVMの割り当てがない場合は空欄可">NVMサイズ <input id="nvm-size" inputmode="numeric" class="mono"> B</label>
     <div class="origin"><span>編集中</span><span id="source" class="badge"></span><button type="button" class="plain" id="reset-sample">サンプルを開く</button></div>
   </section>
 
@@ -1205,9 +1207,9 @@ node tools/check-html.cjs product.html --out-dir generated</code></pre>
     {
       "rule": "2.5",
       "category": "design_acceptance",
-      "target": "公開マクロ",
-      "design": "サイズとBUSY判定の定数を公開する",
-      "reason": "利用側で領域の確保とBUSY応答に使うため",
+      "target": "生成マクロ",
+      "design": "サイズ、BUSY判定値、添字を定義する",
+      "reason": "利用側の定数とレジスタ表の添字を一貫して提供するため",
       "scenarios": [
         {
           "id": "public_size_macro_generated_only",
@@ -1274,6 +1276,27 @@ node tools/check-html.cjs product.html --out-dir generated</code></pre>
           }
         },
         {
+          "id": "register_index_generated_only",
+          "title": "レジスタの添字が未使用の場合",
+          "given": {
+            "text": "生成器が予約領域を除く各レジスタに対し、定義名と管理表の位置に一致する添字マクロを生成している。",
+            "facts": {
+              "macro_type": "register_index"
+            }
+          },
+          "when": {
+            "text": "生成したC/Hだけを検査すると、構成によって参照されない添字マクロがある。",
+            "facts": {
+              "analysis_scope": "generated_only",
+              "diagnostic": "unused_macro"
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "利用機能ごとに出力を切り替えず、どの構成でもレジスタ定義と管理表を同じ方法で照合できるようにする。"
+          }
+        },
+        {
           "id": "internal_macro",
           "title": "内部処理用のマクロが未使用だった場合",
           "given": {
@@ -1294,7 +1317,196 @@ node tools/check-html.cjs product.html --out-dir generated</code></pre>
           }
         }
       ],
-      "note": "利用側はバッファの確保にサイズマクロを使い、書き込みを受け付けられないときはBUSY判定関数から MB_TRUE を返します。BUSY判定関数の宣言がない場合、この戻り値に対する許容は適用しません。"
+      "note": "利用側はバッファの確保にサイズマクロを使い、書き込みを受け付けられないときはBUSY判定関数から MB_TRUE を返します。BUSY判定関数の宣言がない場合、この戻り値に対する許容は適用しません。 添字は予約領域も含めた管理表の先頭を0とします。名前や値が定義と一致しないマクロは対象外です。"
+    },
+    {
+      "rule": "2.7",
+      "category": "design_acceptance",
+      "target": "未使用引数",
+      "design": "構成間で共通の引数を維持する",
+      "reason": "構成が変わっても同じ呼び出し方を保つため",
+      "scenarios": [
+        {
+          "id": "parameter_configuration_only",
+          "title": "構成により共通の引数を使わない場合",
+          "given": {
+            "text": "複数の構成で関数の引数を共通にしており、ほかの構成ではその引数を処理に使っている。",
+            "facts": {
+              "shared_signature": true,
+              "used_in_other_configuration": true
+            }
+          },
+          "when": {
+            "text": "現在のレジスタ定義では該当する処理が不要で、使わない引数を (void) で明示している。",
+            "facts": {
+              "unused_reason": "configuration",
+              "explicit_void": true
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "呼び出し方を共通にするため、この構成でも引数を残す。"
+          }
+        },
+        {
+          "id": "parameter_missing_processing",
+          "title": "必要な処理が抜けている場合",
+          "given": {
+            "text": "現在のレジスタ定義で、引数を使う処理が必要になっている。",
+            "facts": {
+              "required_in_configuration": true
+            }
+          },
+          "when": {
+            "text": "必要な処理が実装されておらず、引数が使われていない。",
+            "facts": {
+              "unused_reason": "missing_processing"
+            }
+          },
+          "then": {
+            "decision": "action_required",
+            "reason": "不足している処理を実装する。"
+          }
+        },
+        {
+          "id": "parameter_never_used",
+          "title": "どの構成でも使わない場合",
+          "given": {
+            "text": "生成器が対応する構成と各関数の呼び出し元を確認した。",
+            "facts": {
+              "all_configurations_reviewed": true
+            }
+          },
+          "when": {
+            "text": "引数を処理に使う構成が一つもない。",
+            "facts": {
+              "unused_reason": "never_used"
+            }
+          },
+          "then": {
+            "decision": "action_required",
+            "reason": "関数の宣言、定義、呼び出し元から不要な引数を削除する。"
+          }
+        },
+        {
+          "id": "parameter_warning_only",
+          "title": "警告を消すためだけに参照している場合",
+          "given": {
+            "text": "未使用の引数を (void) で明示している。",
+            "facts": {
+              "explicit_void": true
+            }
+          },
+          "when": {
+            "text": "警告の抑止だけが目的で、共通の引数として残す理由がない。",
+            "facts": {
+              "unused_reason": "warning_only"
+            }
+          },
+          "then": {
+            "decision": "action_required",
+            "reason": "引数が必要な理由を確認し、処理の実装漏れか不要な引数を修正する。"
+          }
+        }
+      ],
+      "note": "例えば更新通知先がない構成では、通知関数の開始アドレスとレジスタ数を使いません。通知先がある構成では、同じ引数を使って通知対象を判定します。"
+    },
+    {
+      "rule": "5.1",
+      "category": "design_acceptance",
+      "target": "外部識別子",
+      "design": "公開API名にレジスタ名を残す",
+      "reason": "利用側から対象のレジスタを特定できるようにするため",
+      "scenarios": [
+        {
+          "id": "external_api_prefix_generated",
+          "title": "生成器が識別に必要な先頭文字数を示せる場合",
+          "given": {
+            "text": "レジスタ名を使って生成した複数の公開API名で、先頭部分が一致する。",
+            "facts": {
+              "name_kind": "public_api",
+              "shared_prefix": true
+            }
+          },
+          "when": {
+            "text": "「C/H 一括生成」に表示される必要先頭文字数で、生成した公開API名を互いに区別できる。",
+            "facts": {
+              "analysis_scope": "generated_only",
+              "required_prefix_verified": true
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "生成コード単体では名前を維持する。利用環境での識別可否は、組み込み時に確認する。"
+          }
+        },
+        {
+          "id": "external_api_prefix_unconfirmed",
+          "title": "利用環境での確認が済んでいない場合",
+          "given": {
+            "text": "公開API名と、手書きコードを含む利用プロジェクト内の別の外部識別子で、先頭部分が一致する。",
+            "facts": {
+              "name_kind": "public_api",
+              "shared_prefix": true
+            }
+          },
+          "when": {
+            "text": "コンパイラとリンカの有効文字数や大文字・小文字の扱いを踏まえて、両方の名前を区別できるか確認していない。",
+            "facts": {
+              "analysis_scope": "integrated",
+              "distinguishable": "unknown"
+            }
+          },
+          "then": {
+            "decision": "review_required",
+            "reason": "生成器の集計範囲は生成したC/Hに限られる。"
+          }
+        },
+        {
+          "id": "external_api_prefix_distinct",
+          "title": "利用環境で名前を区別できる場合",
+          "given": {
+            "text": "公開API名と、手書きコードを含む利用プロジェクト内の別の外部識別子で、先頭部分が一致する。",
+            "facts": {
+              "name_kind": "public_api",
+              "shared_prefix": true
+            }
+          },
+          "when": {
+            "text": "有効文字数と大文字・小文字の扱いを確認し、コンパイラとリンカの双方で別々の名前として扱われることが分かった。",
+            "facts": {
+              "analysis_scope": "integrated",
+              "distinguishable": true
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "組み込み後も目的の関数を一意に参照できる。"
+          }
+        },
+        {
+          "id": "external_api_prefix_collision",
+          "title": "利用環境で名前が競合する場合",
+          "given": {
+            "text": "公開API名と、手書きコードを含む利用プロジェクト内の別の外部識別子で、先頭部分が一致する。",
+            "facts": {
+              "name_kind": "public_api",
+              "shared_prefix": true
+            }
+          },
+          "when": {
+            "text": "コンパイラまたはリンカが、2つの名前を同じ識別子として扱う。",
+            "facts": {
+              "analysis_scope": "integrated",
+              "distinguishable": false
+            }
+          },
+          "then": {
+            "decision": "action_required",
+            "reason": "識別できるように名前を見直し、利用側で再確認する。"
+          }
+        }
+      ]
     },
     {
       "rule": "5.2",
@@ -1631,54 +1843,56 @@ node tools/check-html.cjs product.html --out-dir generated</code></pre>
       "note": "生成器単体での許容は、生成した公開ヘッダーに宣言されたAPIに限ります。内部専用の補助関数は対象外です。利用側を含めても外部参照が見つからない場合は、公開を続ける必要があるかを利用プロジェクトで判断します。"
     },
     {
-      "rule": "21.16",
+      "rule": "8.9",
       "category": "design_acceptance",
-      "target": "通信書き込み",
-      "design": "格納内容をmemcmpで比較する",
-      "reason": "数値が等しくても格納表現の違いを反映するため",
+      "target": "管理表と定数表",
+      "design": "管理表と数値の定数表をファイル内に置く",
+      "reason": "参照する関数の数にかかわらず定義場所を統一するため",
       "scenarios": [
         {
-          "id": "register_bytes_defined",
-          "title": "レジスタの全バイトを比較できる場合",
+          "id": "numeric_parameter_table_generated_only",
+          "title": "数値の定数表を一つの関数だけが参照する場合",
           "given": {
-            "text": "通信書き込みの検証が完了し、現在値と書き込み予定値を比較する。",
+            "text": "生成器がレジスタ定義に従い、数値の下限・上限・初期値を型ごとの static const 配列としてファイル内に定義している。",
             "facts": {
-              "operation": "commit_write_values",
-              "comparison": "memcmp"
+              "object_role": "numeric_parameter_table"
             }
           },
           "when": {
-            "text": "比較範囲が両方のレジスタ値の全長と一致し、全バイトが初期化され、格納内容として意味を持つことを確認できる。",
+            "text": "生成したC/Hだけを検査すると、その構成では一つの関数だけが対象の定数表を参照している。",
             "facts": {
-              "complete_defined_representation": true
+              "analysis_scope": "generated_only",
+              "diagnostic": "single_function_reference"
             }
           },
           "then": {
-            "decision": "accepted"
+            "decision": "accepted",
+            "reason": "構成によって定義を関数内へ移す分岐を増やさず、同じ型の定数表をまとめて確認できるようにする。"
           }
         },
         {
-          "id": "register_bytes_invalid",
-          "title": "比較範囲に過不足や無効なバイトがある場合",
+          "id": "register_table_generated_only",
+          "title": "レジスタ管理表を一つの関数だけが参照する場合",
           "given": {
-            "text": "通信書き込みの検証が完了し、現在値と書き込み予定値を比較する。",
+            "text": "生成器がレジスタ定義から管理表 g_reg_table_slave を作り、ファイル内に static const 配列として定義している。",
             "facts": {
-              "operation": "commit_write_values",
-              "comparison": "memcmp"
+              "object_role": "register_table"
             }
           },
           "when": {
-            "text": "比較長が実際の格納サイズと異なるか、比較範囲に未初期化のバイトや意味のない詰め物が含まれている。",
+            "text": "生成したC/Hだけを検査すると、その構成では一つの関数だけが管理表を参照している。",
             "facts": {
-              "complete_defined_representation": false
+              "analysis_scope": "generated_only",
+              "diagnostic": "single_function_reference"
             }
           },
           "then": {
-            "decision": "action_required"
+            "decision": "accepted",
+            "reason": "通信やNVMの有無で管理表の定義場所を切り替えず、どの構成でも同じ場所でレジスタ定義と照合できるようにする。"
           }
         }
       ],
-      "note": "整数・浮動小数点数は配列の全要素を、固定長文字列は終端後のゼロ埋めも含めて比較します。例えば、正のゼロと負のゼロで格納表現が異なれば、RAMを更新します。変更した項目がNVM保存対象なら保存を要求します。"
+      "note": "対象はレジスタ管理表と数値レジスタの下限・上限・初期値の定数表に限ります。書き換え可能な変数や文字列の初期値は対象外です。"
     }
   ]
 }

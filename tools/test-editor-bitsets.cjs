@@ -35,8 +35,8 @@ test("bit types and masks use ordinary structs and width-safe constants without 
  const {files}=generate(),h=files["modbus_reg_bits_slave.h"],api=files["modbus_reg_access_slave.h"];
  assert.match(h,/#define FLAGS_16_HIGH_MASK \(\(uint16_t\)1U << 15\)/);assert.match(h,/#define FLAGS_32_HIGH_MASK \(1UL << 31\)/);
  assert.match(h,/modbus_bit_state_t low;/);assert.doesNotMatch(h,/\blow\s*:/);
- assert.match(api,/flags_32_bits_t get_Flags32_bits\(void\)/);assert.match(api,/int set_Flags32_bits\(flags_32_bits_t bits\)/);
- assert.doesNotMatch(api,/int set_Flags(?:16|32)\(/);assert.doesNotMatch(api,/int set_Flags(?:16|32)_masked\(/);
+ assert.match(api,/flags_32_bits_t get_Flags32_bits\(void\)/);assert.match(api,/int16_t set_Flags32_bits\(flags_32_bits_t bits\)/);
+ assert.doesNotMatch(api,/int16_t set_Flags(?:16|32)\(/);assert.doesNotMatch(api,/int16_t set_Flags(?:16|32)_masked\(/);
  assert.match(api,/uint32_t get_Flags32\(void\)/);assert.ok(!Object.hasOwn(files,"modbus_reg_bits_slave.c"));
  assert.ok(!h.includes("modbus_reg_access_slave.h"));
 });
@@ -185,4 +185,21 @@ for(const width of [16,32]) test("full "+width+" bit writes replace every bit wi
  state.reject=true;
  assert.equal(write(values(0)),0);
  assert.deepEqual(state,{...before,reject:true,attempts:before.attempts+1});
+});
+
+test("shared partial bitsets emit one private mask and preserve the high reserved bit", () => {
+ const p=draft();
+ p.bitsetDefs[1].bits=Array.from({length:31},(_,bit)=>({bit,id:"flag_"+bit,label:"Flag "+bit}));
+ p.registers.push({...p.registers[1],name:"OtherFlags",address:"4",nvmOffset:"8"});
+ const {files}=generate(p);
+ const source=files["modbus_slave.c"];
+ assert.equal((source.match(/^#define MB_USED_FLAGS_32_BITS /gm)||[]).length,1);
+ assert.equal((source.match(/~MB_USED_FLAGS_32_BITS/g)||[]).length,2);
+ assert.ok(source.split("\n").filter(line=>line.includes("_bits_raw(")).every(line=>line.length<120));
+ for(const name of ["Flags32","OtherFlags"]) {
+  const {api,state,bits}=loadBitsetApi(files,name,"flags_32",32);
+  state.raw=0x80000000;
+  assert.equal(api["set_"+name+"_bits"](Object.fromEntries(bits.map(bit=>[bit,1]))),1);
+  assert.equal(state.raw,0xffffffff);
+ }
 });

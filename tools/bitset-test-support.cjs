@@ -35,6 +35,10 @@ function loadBitsetApi(files, register, bitsetId, width) {
   for(const [,name,expression] of header.matchAll(/^#define (\w+_MASK) (.+)$/gm)) {
     vm.runInContext("var "+name+" = "+expression.replace("(uint16_t)1U","1U").replace(/(\d+)(?:UL|U)\b/g,"$1")+";",context);
   }
+  const joined = source.replace(/\\\n/g, " ");
+  for (const [, name, expression] of joined.matchAll(/^#define (MB_USED_\w+_BITS) (.+)$/gm)) {
+    vm.runInContext("var " + name + " = " + expression + ";", context);
+  }
   const bits = [...header.matchAll(new RegExp("#define " + bitsetId.toUpperCase() + "_(\\w+)_MASK", "g"))].map(m=>m[1].toLowerCase());
   const names = ["pack_bit_"+width, "apply_"+register+"_bits_raw", "get_"+register+"_bits", "set_"+register+"_bits", "clear_"+register+"_all",
     ...bits.flatMap(bit=>["get_"+register+"_"+bit,"set_"+register+"_"+bit])];
@@ -44,9 +48,9 @@ function loadBitsetApi(files, register, bitsetId, width) {
     const body=c.body
       .replace(/bit_pack_(16|32)_t work = \{ 0(?:UL|U), 1 \};/g,"let work = { value: 0, valid: 1 };")
       .replaceAll("work->","work.").replaceAll("&work,","work,")
-      .replace(/\bint result = 0;/g,"let result = 0;")
+      .replace(/\bint16_t result = 0;/g,"let result = 0;")
       .replace(/\b\w+_bits_t bits;/g,"let bits = {};")
-      .replace(/\b(?:uint16_t|uint32_t) (\w+);/g,"let $1;")
+      .replace(/\b(?:const )?(?:uint16_t|uint32_t) (\w+)(\s*=\s*[^;]+)?;/g,"let $1$2;")
       .replace(/\((?:uint16_t|uint32_t)\)/g,"").replace(/(\d+)(?:UL|U)\b/g,"$1");
     vm.runInContext("function "+name+"("+parameters+") {"+body+"}",context);
   }

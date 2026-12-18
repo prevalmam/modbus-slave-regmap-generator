@@ -3,12 +3,13 @@ const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const vm = require("node:vm");
 const core = require("./editor-core.cjs");
+const {protocolConstants} = require("./read-test-support.cjs");
 const inspection = core.inspectProject(core.sampleProject());
 assert.equal(inspection.errors.length, 0);
 const parser = core.generateModbusFiles(inspection.validated)["modbus_slave.c"];
 
 function definition(name) {
-  const match = new RegExp("(?:^|\\n)(?:static\\s+)?(?:void|int|uint16_t)\\s+" + name + "\\([^;{]*\\)\\s*\\{", "m").exec(parser);
+  const match = new RegExp("(?:^|\\n)(?:static\\s+)?(?:void|int16_t|uint16_t|uint32_t)\\s+" + name + "\\([^;{]*\\)\\s*\\{", "m").exec(parser);
   assert.ok(match, "Missing C function: " + name);
   let end = match.index + match[0].length, depth = 1;
   while (depth) {
@@ -24,7 +25,7 @@ function definition(name) {
 function expressions(c) {
   return c.replace(/\(void \*\)0/g, "null")
     .replace(/->/g, ".")
-    .replace(/\(uint(?:8|16|32)_t\)/g, "")
+    .replace(/\((?:modbus_uint8_t|uint16_t|uint32_t)\)/g, "")
     .replace(/sizeof\(frame\)/g, "frame.length")
     .replace(/\b(0x[\da-f]+|\d+)(?:UL|U)\b/gi, "$1");
 }
@@ -32,12 +33,13 @@ function jsFunction(name, parameters) {
   return expressions(definition(name)
     .replace(/\bfunction\b/g, "function_code")
     .replace(/^[\s\S]*?\)\s*\{/, "function " + name + "(" + parameters + ") {")
-    .replace(/\buint8_t\s+(\w+)\[(\d+)(?:U)?\];/g, "let $1 = new Uint8Array($2);")
-    .replace(/const uint8_t\s*\*data\s*=\s*\(void \*\)0;/g, "let data = null;")
-    .replace(/const uint8_t\s*\*data\s*=/g, "let data =")
+    .replace(/\bmodbus_uint8_t\s+(\w+)\[(\d+)(?:U)?\];/g, "let $1 = new Uint8Array($2);")
+    .replace(/const modbus_uint8_t\s*\*data\s*=\s*\(void \*\)0;/g, "let data = null;")
+    .replace(/const modbus_uint8_t\s*\*data\s*=/g, "let data =")
     .replace(/&rx_buf\[(\d+)\]/g, "rx_buf.subarray($1)")
     .replace(/\(void\)/g, "")
-    .replace(/\b(?:uint(?:8|16|32)_t|int)\s+(\w+)(\s*=\s*[^;]+)?;/g, "let $1$2;"));
+    .replace(/&data\[([^\]]+)\]/g, "pointer(data, $1)")
+    .replace(/\b(?:const )?(?:(?:modbus_uint8_t|uint16_t|uint32_t)|int16_t)\s+(\w+)(\s*=\s*[^;]+)?;/g, "let $1$2;"));
 }
 
 const decoded = definition("decode_entry_after_value");
@@ -47,16 +49,23 @@ function numericDecoder(kind) {
   assert.ok(start >= 0 && decoded.slice(start, decoded.indexOf("break;", start)).includes(name + "("));
   const fn = definition(name);
   const code = fn.slice(fn.indexOf("{") + 1, fn.lastIndexOf("}"))
-    .replace("uint16_t i = 0U;", "").replace("int result = 0;", "").replace("return result;", "")
-    .replace(/\b(?:uint16_t|uint32_t|float) (\w+);/g, "let $1;")
+    .replace("uint16_t i = 0U;", "").replace("int16_t result = 0;", "").replace("return result;", "")
+    .replace(/\b(?:const )?(?:uint16_t|uint32_t|modbus_float32_t) (\w+)(\s*=\s*[^;]+)?;/g, "let $1$2;")
+    .replace(/&data\[([^\]]+)\]/g, "pointer(data, $1)")
     .replace(new RegExp("g_mb_(min|max)_" + kind.toLowerCase() + "\\[entry->value_index\\]", "g"), "entry.$1_value")
-    .replace("(void)memcpy((unsigned char *)&decoded, (unsigned char *)&wire_bits, sizeof(decoded));",
+    .replace("(void)memmove((modbus_uint8_t *)&decoded, (modbus_uint8_t *)&wire_bits, sizeof(decoded));",
       "view.setUint32(0, wire_bits, false); decoded = view.getFloat32(0, false);")
-    .replace(/\(void\)memcpy\(&after_value\[i \* sizeof\((\w+)\)\],\s*\(unsigned char \*\)&\1, sizeof\(\1\)\);/,
+    .replace(/\(void\)memmove\(&after_value\[i \* sizeof\((\w+)\)\],\s*\(modbus_uint8_t \*\)&\1, sizeof\(\1\)\);/,
       "dst[i] = $1;")
     // JavaScript bitwise operators produce signed 32-bit values.
     .replace(/value32 = ([^;]+);/, "value32 = ($1) >>> 0;");
   return new Function("data", "min_value", "max_value", "dst", `
+    const {MODBUS_BITS_PER_BYTE, MODBUS_REG_SIZE_BYTES, MODBUS_U32_SIZE_BYTES} = ${JSON.stringify(protocolConstants(parser))};
+    function pointer(data, offset) {
+      return new Proxy({}, {get: (_, key) => data[offset + Number(key)]});
+    }
+    ${jsFunction("read_be16", "data")}
+    ${jsFunction("read_be32", "data")}
     const entry = {length: dst.length, min_value, max_value};
     const view = new DataView(new ArrayBuffer(4));
     let i = 0, result = 0;
@@ -75,7 +84,7 @@ function decode(values) {
   return decodeFloat(values.flatMap(bytes), -100, 100, new Float32Array(values.length));
 }
 
-test("numeric arrays share one generated pair of bounds across every element", () => {
+test("numeric arrays share bounds and default but keep RAM for every element", () => {
   const project = core.sampleProject();
   project.registers = ["uint16_t", "uint32_t", "float"].map((type, i) =>
     core.draftRow({name: "values_" + i, address: i * 6, type, length: 3,
@@ -83,12 +92,16 @@ test("numeric arrays share one generated pair of bounds across every element", (
   const result = core.inspectProject(project);
   assert.equal(result.errors.length, 0, JSON.stringify(result.errors));
   const map = core.generateModbusFiles(result.validated)["modbus_slave.c"];
-  for (const [i, row] of project.registers.entries()) {
-    for (const prefix of ["min", "max"]) {
-      const line = map.split("\n").find(s => s.includes("/* " + prefix + "_" + row.name + " */"));
-      assert.ok(line, row.name);
-      const values = line.trim().split(", /*")[0].split(", ").map(v => Number.parseFloat(v));
-      assert.deepEqual(values, Array(3).fill(prefix === "min" ? 1 : 9));
+  for (const row of project.registers) {
+    const type = row.type.replace(/_t$/, "");
+    const suffix = {uint16: "U", uint32: "UL", float: ".0f"}[type];
+    for (const field of ["min", "max", "default", "ram"]) {
+      const ram = field === "ram";
+      const size = ram ? 3 : 1;
+      const values = Array(size).fill(row[ram ? "default" : field] + suffix).join(", ");
+      const name = ram ? row.name : field + "_" + row.name;
+      const declaration = `static ${ram ? "" : "const "}${row.type === "float" ? "modbus_float32_t" : row.type} g_mb_${field}_${type}[${size}]`;
+      assert.ok(map.includes(`${declaration} = {\n    ${values}, /* ${name} */\n};`), declaration);
     }
   }
 });
@@ -148,7 +161,7 @@ const echo = vm.runInNewContext(
   jsFunction("modbus_send_frame", "slave_addr, frame, length") + "\n" +
   jsFunction("modbus_send_echo_response", "slave_addr, rx_buf, len") +
   "\n({append: modbus_append_crc, reply: modbus_send_echo_response});",
-  {Uint8Array, MODBUS_MIN_FRAME_LENGTH: 8, ModbusPort_RequestSend(frame, length) { sent.push(Array.from(frame.slice(0, length))); }});
+  {...protocolConstants(parser), Uint8Array, MODBUS_MIN_FRAME_LENGTH: 8, ModbusPort_RequestSend(frame, length) { sent.push(Array.from(frame.slice(0, length))); }});
 function frame(length, addr = 1) {
   const data = Uint8Array.from({length}, (_, i) => i & 255);
   data.set([addr, 8, 0, 0]);
@@ -200,8 +213,8 @@ assert.doesNotMatch(core.generateModbusFiles(inspection.validated)["modbus_parse
 const validationPrefix = expressions(parseDefinition.slice(
   parseDefinition.indexOf("{") + 1, parseDefinition.indexOf("if (valid_frame != 0)")))
   .replace(/\bfunction\b/g, "function_code")
-  .replace(/const uint8_t\s*\*data\s*=\s*null;/g, "let data = null;")
-  .replace(/\b(?:uint(?:8|16|32)_t|int)\s+(\w+)(\s*=\s*[^;]+)?;/g, "let $1$2;");
+  .replace(/const modbus_uint8_t\s*\*data\s*=\s*null;/g, "let data = null;")
+  .replace(/\b(?:(?:modbus_uint8_t|uint16_t|uint32_t)|int16_t)\s+(\w+)(\s*=\s*[^;]+)?;/g, "let $1$2;");
 // Return the internal valid_frame flag for the prefix, not the void API result.
 function addressGate(accept, crcResult = 1) {
   const calls = {addresses: [], crc: 0, exceptions: []};

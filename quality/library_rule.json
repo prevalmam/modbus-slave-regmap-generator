@@ -1,0 +1,39 @@
+{
+  "id": "LIB-001",
+  "termination": ["abort", "exit", "_Exit", "quick_exit"],
+  "pointer_check": {
+    "rule": "MISRA 21.15",
+    "void_pointer": "LIB-002",
+    "functions": ["memmove", "memcpy", "memcmp"]
+  },
+  "size_check": {"id": "LIB-003", "functions": ["memmove", "memset"]},
+  "allow": {
+    "memmove": {
+      "purpose": "データのコピーと格納表現の受け渡し",
+      "condition": "コピー元とコピー先の両方で指定バイト数が有効範囲に収まること",
+      "uses": {
+        "get_\\w+_copy": "memmove\\(dst,src,len\\)",
+        "set_\\w+": "memmove\\((?:temp,value,len|ram,temp,sizeof\\(temp\\))\\)",
+        "reset_entry": "memmove\\(&g_mb_ram_(uint16|uint32|float|string)\\[entry->value_index\\],&g_mb_default_\\1\\[entry->value_index\\],entry->size\\)",
+        "modbus_reg_nvm_capture_if_changed": "memmove\\(&dst\\[entry->nvm_offset\\],modbus_reg_bytes\\(entry\\),entry->size\\)",
+        "nvm_restore_entry": "memmove\\((?:\\(modbus_uint8_t\\*\\)&raw,data,sizeof\\(raw\\)|modbus_reg_bytes\\(entry\\),data,entry->size)\\)",
+        "validate_(?:u16|u32|float)_data": "memmove\\(\\(modbus_uint8_t\\*\\)&value,&data\\[\\(uint16_t\\)\\(i\\*\\(uint16_t\\)sizeof\\((?:uint16_t|uint32_t|modbus_float32_t)\\)\\)\\],sizeof\\(value\\)\\)",
+        "append_read_entry": "memmove\\(\\(modbus_uint8_t\\*\\)&v,&src\\[j\\*4U\\],sizeof\\(v\\)\\)",
+        "decode_(?:float|uint16|uint32)_entry": "memmove\\((?:&after_value\\[i\\*sizeof\\((decoded|value16|value32)\\)\\],\\(modbus_uint8_t\\*\\)&\\1,sizeof\\(\\1\\)|\\(modbus_uint8_t\\*\\)&decoded,\\(modbus_uint8_t\\*\\)&wire_bits,sizeof\\(decoded\\))\\)",
+        "decode_string_entry": "memmove\\(after_value,data,entry->size\\)",
+        "load_write_u16": "memmove\\(\\(modbus_uint8_t\\*\\)&value,source,sizeof\\(value\\)\\)",
+        "run_user_write_check": "memmove\\(\\(modbus_uint8_t\\*\\)&?(?:(current_(?:value|data)),modbus_reg_bytes\\(entry\\),sizeof\\(\\1\\)|(new_(?:value|data)),after_value,sizeof\\(\\2\\))\\)",
+        "validate_write_groups": "memmove\\(\\(modbus_uint8_t\\*\\)&?validation_copy\\.(\\w+),plan->snapshot\\.\\1,sizeof\\(validation_copy\\.\\1\\)\\)",
+        "commit_write_values": "memmove\\(ram,after_value,entry->size\\)"
+      }
+    },
+    "memset": {
+      "purpose": "固定長文字列とNVM保存イメージの初期化",
+      "condition": "文字列の作業領域は 0、NVM保存イメージは 0xFF で埋める",
+      "uses": {
+        "set_\\w+": "memset\\(temp,0,sizeof\\(temp\\)\\)",
+        "modbus_reg_nvm_capture_if_changed": "memset\\(dst,0xFF,\\(uint16_t\\)NVM_TOTAL_SIZE\\)"
+      }
+    }
+  }
+}

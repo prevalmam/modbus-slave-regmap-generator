@@ -1,10 +1,20 @@
 [
-  {"id":"sample","kind":"sample"},
-  {"id":"unused-bits","kind":"unused-bits"},
-  {"id":"unused-enum","kind":"unused-enum"},
-  {"id":"unused-length","kind":"unused-length"},
-  {"id":"reserved","kind":"reserved","length":125},
-  {"id":"reserved-over","kind":"reserved","length":126,"reject":"length"},
-  {"id":"odd-string","kind":"field","type":"string","length":3,"access":"RW","reject":"length"},
-  {"id":"zero-length","kind":"field","type":"uint16_t","length":0,"access":"RW","reject":"length"}
+  {"id":"sample","kind":"sample","reason":"標準サンプルの一括生成"},
+  {"id":"unused-bits","kind":"unused-bits","reason":"未割り当てのビット定義"},
+  {"id":"unused-enum","kind":"unused-enum","reason":"未割り当ての列挙型"},
+  {"id":"unused-length","kind":"unused-length","reason":"未参照の配列長定義"},
+  {"id":"reserved","kind":"reserved","length":125,"reason":"予約領域の上限"},
+  {"id":"reserved-over","kind":"reserved","length":126,"reject":"length","reason":"予約領域の上限超過を拒否"},
+  {"id":"odd-string","kind":"field","type":"string","length":3,"access":"RW","reject":"length","reason":"奇数長の文字列を拒否"},
+  {"id":"zero-length","kind":"field","type":"uint16_t","length":0,"access":"RW","reject":"length","reason":"長さゼロを拒否"},
+  {"id":"profile-A-2","kind":"field","type":"uint16_t","access":"internal","length":2,"nvm":false,"profile":"A","reason":"内部専用で最小の数値配列"},
+  {"id":"profile-B-2","kind":"field","type":"uint16_t","access":"RW","length":2,"nvm":false,"profile":"B","reason":"通信のみで最小の数値配列"},
+  {"id":"profile-C-1","kind":"field","type":"uint16_t","access":"internal","length":1,"nvm":true,"profile":"C","reason":"NVMのみで配列なし"},
+  {"id":"profile-C-2","kind":"field","type":"uint16_t","access":"internal","length":2,"nvm":true,"profile":"C","reason":"NVMのみで最小の数値配列"},
+  {"id":"profile-C-1000","kind":"field","type":"uint16_t","access":"internal","length":1000,"nvm":true,"profile":"C","reason":"NVMのみで長い数値配列を保存"},
+  {"id":"profile-D-2","kind":"field","type":"uint16_t","access":"RW","length":2,"nvm":true,"profile":"D","reason":"通信とNVMで最小の数値配列"},
+  {"id":"array-multi","kind":"multi","profile":"D","reason":"型別に複数の配列、単体、名前付き長さと部分初期化を混在"},
+  {"id":"array-100-0","kind":"sparse","arrays":0,"profile":"D","reason":"100定義中の数値配列が0個のときの管理領域"},
+  {"id":"array-100-1","kind":"sparse","arrays":1,"profile":"D","reason":"100定義中の数値配列が1個のときの管理領域"},
+  {"id":"array-100-2","kind":"sparse","arrays":2,"profile":"D","reason":"100定義中の数値配列が2個のときの管理領域"}
 ]

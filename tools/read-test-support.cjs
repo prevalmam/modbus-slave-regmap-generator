@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const vm = require("node:vm");
 
 function definition(source, name) {
-  const match = new RegExp("(?:^|\\n)(?:static\\s+)?(?:void|int|uint16_t|const reg_table_entry_t \\*)\\s*" +
+  const match = new RegExp("(?:^|\\n)(?:static\\s+)?(?:void|int16_t|uint16_t|const reg_table_entry_t \\*)\\s*" +
     name + "\\([^;{]*\\)\\s*\\{", "m").exec(source);
   assert.ok(match, "Missing emitted C function: " + name);
   let end = match.index + match[0].length, depth = 1;
@@ -18,7 +18,7 @@ function definition(source, name) {
 function adapt(source, name, parameters) {
   return definition(source, name)
     .replace(/^[\s\S]*?\)\s*\{/, "function " + name + "(" + parameters + ") {")
-    .replace(/uint8_t tx_buf\[256\];/, "let tx_buf = new Uint8Array(256);")
+    .replace(/modbus_uint8_t tx_buf\[256\];/, "let tx_buf = new Uint8Array(256);")
     .replace(/uint16_t cursor;/, "let cursor = {value: 0};")
     .replace(/\bcursor = (0U|first_index);/g, "cursor.value = $1;")
     .replace(/&cursor\b/g, "cursor")
@@ -28,17 +28,17 @@ function adapt(source, name, parameters) {
     .replace(/&used\b/g, "offset")
     .replace(/\bused\b/g, name === "handle_modbus_read" ? "offset.value" : "used")
     .replace(/\*position\b/g, "position.value")
-    .replace("const unsigned char *src;", "let src;")
+    .replace("const modbus_uint8_t *src;", "let src;")
     .replace("g_mb_ram_uint16[entry->value_index + j]", "littleEndian(modbus_reg_bytes(entry), j * 2, 2)")
-    .replace(/memcpy\(\(unsigned char \*\)&v, &src\[j \* 4U\], sizeof\(v\)\);/g, "v = littleEndian(src, j * 4, 4);")
+    .replace(/memmove\(\(modbus_uint8_t \*\)&v, &src\[j \* 4U\], sizeof\(v\)\);/g, "v = littleEndian(src, j * 4, 4);")
     .replace(/\(void \*\)0/g, "null")
-    .replace(/\(const uint8_t \*\)/g, "")
+    .replace(/\(const modbus_uint8_t \*\)/g, "")
     .replace(/&g_reg_table_slave\[/g, "g_reg_table_slave[")
-    .replace(/\b(?:const )?(?:uint(?:8|16|32)_t|reg_table_entry_t|int)\s*\*?\s*(\w+)(\s*=\s*[^;]+)?;/g, "let $1$2;")
+    .replace(/\b(?:const )?(?:(?:modbus_uint8_t|uint16_t|uint32_t)|reg_table_entry_t|int16_t)\s*\*?\s*(\w+)(\s*=\s*[^;]+)?;/g, "let $1$2;")
     .replace(/->/g, ".")
     .replace(/\(uint16_t\)\(expected \+ \((entry\.size \/ MODBUS_REG_SIZE_BYTES)\)\)/g, "((expected + ($1)) & 65535)")
     .replace(/\(uint16_t\)\(([^()]*)\)/g, "(($1) & 65535)")
-    .replace(/\(uint(?:8|16|32)_t\)/g, "")
+    .replace(/\((?:modbus_uint8_t|uint16_t|uint32_t)\)/g, "")
     .replace(/\(void\)/g, "")
     .replace(/\b(0x[\da-f]+|\d+)(?:UL|U)\b/gi, "$1");
 }
@@ -52,6 +52,18 @@ const constants = {
 
 // Run the emitted lookup, range walk, serialization and CRC together. Adapt only
 // C declarations, casts and byte/pointer operations; keep control flow intact.
+function protocolConstants(source) {
+  const result = {};
+  for (const name of ["MODBUS_BITS_PER_BYTE", "MODBUS_CRC_INITIAL", "MODBUS_CRC_POLYNOMIAL", "MODBUS_REG_SIZE_BYTES"]) {
+    const match = new RegExp("^#define " + name + "\\s+\\((0x[\\dA-F]+|\\d+)U\\)", "m").exec(source);
+    assert.ok(match, name);
+    result[name] = Number(match[1]);
+  }
+  assert.match(source, /#define MODBUS_U32_SIZE_BYTES\s+\(2U \* MODBUS_REG_SIZE_BYTES\)/);
+  result.MODBUS_U32_SIZE_BYTES = 2 * result.MODBUS_REG_SIZE_BYTES;
+  return result;
+}
+
 function readRuntime(source, entries) {
   const sent = [], selected = [];
   let lookupVisits = 0;
@@ -61,8 +73,8 @@ function readRuntime(source, entries) {
     return target[key];
   }}));
   const context = vm.createContext({
-    ...constants, Uint8Array, modbus_reg_bytes: entry => entry.ram_ptr,
-    g_reg_table_slave: table, g_reg_table_slave_size: table.length,
+    ...constants, ...protocolConstants(source), Uint8Array, modbus_reg_bytes: entry => entry.ram_ptr,
+    g_reg_table_slave: table, MODBUS_REG_TABLE_COUNT: table.length,
     littleEndian(src, offset, size) {
       assert.ok(offset >= 0 && offset + size <= src.length, "RAM read bounds");
       let value = 0;
@@ -95,4 +107,4 @@ function readRuntime(source, entries) {
   };
 }
 
-module.exports = {constants, definition, readRuntime};
+module.exports = {protocolConstants, constants, definition, readRuntime};
