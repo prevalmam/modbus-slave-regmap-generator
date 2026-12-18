@@ -94,10 +94,18 @@ const NVM_API_SYMBOLS = new Set([
   "MODBUS_NVM_CAPTURE_BUFFER_TOO_SMALL", "MODBUS_NVM_RESTORE_OK", "MODBUS_NVM_RESTORE_REPAIRED",
   "MODBUS_NVM_RESTORE_INVALID_ARG", "MODBUS_NVM_RESTORE_SIZE_MISMATCH"
 ]);
-const C_KEYWORDS = new Set(
-  "auto break case char const continue default do double else enum extern float for goto if int long register return short signed sizeof static struct switch typedef union unsigned void volatile while".split(" ")
-);
-const isName = (value: string): boolean => IDENTIFIER.test(value) && !C_KEYWORDS.has(value);
+const nameRules: {keywords: string; functions: string[]; names: string[]; patterns: string[]; external: string[]} =
+  JSON.parse("@name-rules@");
+const C_KEYWORDS = new Set(nameRules.keywords.split(" "));
+const reservedNames = new Set([nameRules.keywords, ...nameRules.functions, ...nameRules.names].join(" ").split(" "));
+const standardNames = nameRules.patterns.map(p => new RegExp(p));
+const externalNames = nameRules.external.map(p => new RegExp(p));
+function reservedIdentifier(name: string, external = false): boolean {
+  return reservedNames.has(name) || standardNames.some(p => p.test(name)) ||
+    (external && externalNames.some(p => p.test(name)));
+}
+const isName = (value: string): boolean => IDENTIFIER.test(value) &&
+  !value.startsWith("_") && !C_KEYWORDS.has(value);
 const scalarText = (value: unknown): string => value == null ? "" : String(value);
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -274,9 +282,15 @@ function enumRange(definition: RegisterEnum, defaultMemberId: string) {
   return initial === undefined ? null : {min, max, default: initial};
 }
 
+// Recheck worst-case lookup time and Flash use before increasing this limit.
+const MAX_ENUM_MEMBERS = 100;
+
 function enumDefinitionError(definition: RegisterEnum): string {
   if (!ENUM_ID.test(definition.id) || !definition.label.trim()) return "型IDと表示名を入力してください。";
-  if (!definition.members.length || definition.members.length > 32768) return "選択肢は1〜32768件にしてください。";
+  if (!definition.members.length) return "選択肢を1件以上登録してください。";
+  if (definition.members.length > MAX_ENUM_MEMBERS) {
+    return `双方向の検索時間を考慮し、選択肢は1型あたり${MAX_ENUM_MEMBERS}件までとしています。`;
+  }
   const ids = new Set<string>(), values = new Set<number>();
   for (const member of definition.members) {
     if (!ENUM_ID.test(member.id) || !member.label.trim() || !Number.isInteger(member.value) ||
@@ -447,11 +461,13 @@ function inspectProject(project: DraftProject): Inspection {
   const errors: Issue[] = [];
   const warnings: string[] = [];
   const issue = (text: string, row: number | null = null, field = "") => errors.push({text, row, field});
-  const nvmSize = unsigned(project.config.nvmSize);
+  const optionalSize = project.config.nvmSize.trim() === "" &&
+    project.registers.every(row => row.nvmOffset.trim() === UNUSED);
+  const nvmSize = optionalSize ? 0 : unsigned(project.config.nvmSize);
   if (Object.keys(project.config).length !== 1) {
     issue("基本設定はNVMサイズを指定してください。", null, "nvmSize");
   }
-  if (nvmSize === null || nvmSize < 1 || nvmSize > 65535) {
+  if (nvmSize === null || (!optionalSize && nvmSize < 1) || nvmSize > 65535) {
     issue("NVMサイズは1〜65535 Bの整数を入力してください。", null, "nvmSize");
   }
   if (project.registers.length === 0) issue("レジスタを1件以上追加してください。");
@@ -479,7 +495,9 @@ function inspectProject(project: DraftProject): Inspection {
     if (NVM_API_SYMBOLS.has(name) || busyCallbackSymbols.has(name) || name.startsWith("MODBUS_RESET_GROUP_")) issue("配列長定義が生成APIの予約名です: " + name);
     const length = unsigned(entry.length);
     if (name === "NVM_MAX_ENTRY_SIZE_BYTES" || name === "MODBUS_REG_TABLE_COUNT" || name === "ACCESS_INTERNAL") issue("配列長定義 " + name + " は生成器の予約名です。");
-    if (!isName(name)) issue("配列長定義 " + (index + 1) + " 行目の名前が無効です。");
+    if (name.startsWith("_")) issue("NAME-001 配列長名は英字で始めてください: " + name);
+    else if (reservedIdentifier(name, true)) issue("NAME-002 配列長名がCの予約名です: " + name);
+    else if (!isName(name)) issue("配列長定義 " + (index + 1) + " 行目の名前が無効です。");
     else if (lengths.has(name)) issue("配列長定義 " + name + " が重複しています。");
     if (length === null || length < 1 || length > MAX_ENTRY_UINT16) {
       issue("配列長定義 " + (index + 1) + " 行目の長さは1〜" + MAX_ENTRY_UINT16 + "の整数にしてください。");
@@ -500,6 +518,11 @@ function inspectProject(project: DraftProject): Inspection {
   ]);
   for (const definition of project.enums) {
     const error = enumDefinitionError(definition);
+    if (project.registers.some(r => r.enumDomain?.enumId === definition.id)) {
+      for (const symbol of [definition.id + "_t", ...definition.members.map(m => enumMemberCName(definition.id, m.id))]) {
+        if (reservedIdentifier(symbol)) issue("NAME-002 生成する列挙型または列挙定数がCの予約名です: " + symbol);
+      }
+    }
     if (error) issue("列挙型 " + definition.id + "　" + error);
     if (enumsById.has(definition.id)) issue("列挙型ID " + definition.id + " が重複しています。");
     enumsById.set(definition.id, definition);
@@ -521,6 +544,11 @@ function inspectProject(project: DraftProject): Inspection {
   }
   for (const definition of project.bitsetDefs ?? []) {
     const error = bitsetDefinitionError(definition);
+    if (project.registers.some(r => r.bitsetDomain?.bitsetId === definition.id)) {
+      for (const symbol of [definition.id + "_bits_t", ...definition.bits.map(b => bitMaskName(definition, b))]) {
+        if (reservedIdentifier(symbol)) issue("NAME-002 生成するビット定義がCの予約名です: " + symbol);
+      }
+    }
     if (error) issue("ビット定義 " + definition.id + "　" + error);
     if (bitsetsById.has(definition.id)) issue("ビット定義IDが重複しています: " + definition.id);
     bitsetsById.set(definition.id, definition);
@@ -565,7 +593,8 @@ function inspectProject(project: DraftProject): Inspection {
     }
     if (reserved && resetGroups.length) fail("resetGroups", "予約領域は初期化グループへ所属できません。");
     if (type === null) fail("type", "型を選んでください。");
-    if (!isName(name)) fail("name", "変数名に有効なC識別子を入力してください。");
+    if (name.startsWith("_")) fail("name", "NAME-001 変数名は英字で始めてください。");
+    else if (!isName(name)) fail("name", "変数名に有効なC識別子を入力してください。");
     else if (!reserved && names.has(name)) fail("name", "変数名が重複しています。");
     if (!reserved) names.add(name);
 
@@ -613,6 +642,7 @@ function inspectProject(project: DraftProject): Inspection {
       fail("groupValidate", "内部専用の行ではグループ検証を解除してください。");
     }
     if (groupValidate !== UNUSED) {
+      if (reservedIdentifier(name)) fail("name", "NAME-002 検証用のメンバー名がCの予約名です: " + name);
       if (!validationIds.has(groupValidate)) fail("groupValidate", "登録済みのグループ検証を選択してください: " + groupValidate);
       if (!activeValidationGroups.has(groupValidate)) {
         for (const symbol of [groupAfterType(groupValidate), "modbus_user_group_validate_" + groupValidate]) {
@@ -733,5 +763,9 @@ function inspectProject(project: DraftProject): Inspection {
     lengthDefs, enums: project.enums, bitsetDefs: project.bitsetDefs ?? [], resetGroupDefs, groupValidationDefs,
     registers: registers.map(row => ({...row, type: REGISTER_TYPE_NAMES[row.type]}))
   };
-  return {errors, warnings, counts, validated: {documentValue, counts: registerCounts}};
+  const validated = {documentValue, counts: registerCounts};
+  for (const name of conflictingLengthNames(validated)) {
+    issue("NAME-003 配列長名が生成コードの識別子と重複しています: " + name);
+  }
+  return {errors, warnings, counts, validated: errors.length ? null : validated};
 }

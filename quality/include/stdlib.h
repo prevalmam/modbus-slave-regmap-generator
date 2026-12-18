@@ -1,4 +1,4 @@
-/* Cppcheck model only. */
+/* Static analysis only. */
 #ifndef ANALYSIS_STDLIB_H
 #define ANALYSIS_STDLIB_H
 void *malloc(unsigned long size);

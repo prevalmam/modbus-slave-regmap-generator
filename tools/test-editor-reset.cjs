@@ -51,14 +51,14 @@ test("reset and capture expose the agreed flag and ownership contract", () => {
  assert.match(c, /memset\(dst, 0xFF, \(uint16_t\)NVM_TOTAL_SIZE\)/);
  assert.match(c, /s_nvm_dirty = 0U;\s*result = MODBUS_NVM_CAPTURE_CAPTURED/);
  assert.match(c, /s_nvm_dirty = repaired/);
- assert.ok(!/uint8_t\s+\w+\[NVM_TOTAL_SIZE\]/.test(c));
+ assert.ok(!/modbus_uint8_t\s+\w+\[NVM_TOTAL_SIZE\]/.test(c));
  for (const text of Object.values(files)) { assert.ok(text.endsWith("\n")); assert.ok(!text.includes("\r")); assert.ok(!text.includes("NVM_Request_Write_Bytes")); }
 });
 test("atomic parser marks dirty only after complete validation and application", () => {
  const {files} = generate(draft()); const c = files["modbus_slave.c"];
  const body = require("./bitset-test-support.cjs").functionBody(c, "commit_write_values").body;
- assert.ok(body.includes("memcpy(ram, after_value,"));
- assert.ok(body.indexOf("modbus_reg_nvm_mark_dirty();") > body.lastIndexOf("memcpy(ram,"));
+ assert.ok(body.includes("memmove(ram, after_value,"));
+ assert.ok(body.indexOf("modbus_reg_nvm_mark_dirty();") > body.lastIndexOf("memmove(ram,"));
  assert.match(body, /nvm_changed = 1U/);
  assert.equal((body.match(/modbus_reg_nvm_mark_dirty\(\)/g) || []).length, 1);
 });
@@ -94,7 +94,7 @@ test("reset group arrays and write scratch stay static and private to their user
  assert.doesNotMatch(parser, /\bunion\b|scratch_allocate|scratch_reset/);
  assert.match(parser, /#define MODBUS_WRITE_MULTI_MAX_REGS\s+\(123U\)/);
  assert.match(parser, /#define MODBUS_MAX_DATA_LENGTH\s+\(MODBUS_WRITE_MULTI_MAX_REGS \* MODBUS_REG_SIZE_BYTES\)/);
- assert.match(scratch, /static uint8_t s_write_scratch\[MODBUS_MAX_DATA_LENGTH\];/);
+ assert.match(scratch, /static modbus_uint8_t s_write_scratch\[MODBUS_MAX_DATA_LENGTH\];/);
  assert.equal(parser.match(/\bs_write_scratch\b/g).length, scratch.match(/\bs_write_scratch\b/g).length);
 });
 
@@ -106,5 +106,11 @@ test("a project without reset groups emits no index arrays or references", () =>
  const nvm = files["modbus_slave.c"];
  assert.doesNotMatch(nvm, /\bs_reset_group_\d+\b/);
  const {body} = require("./bitset-test-support.cjs").functionBody(nvm, "modbus_reg_reset_defaults");
- assert.equal(body.trim(), "(void)group;\n    return MODBUS_RESET_INVALID_GROUP;");
+ assert.equal(body.trim(), `/*
+     * Keep the reset interface when no groups are configured.
+     * @design MISRA-C:2012 2.7
+     * @design MISRA-C:2012 8.7
+     */
+    (void)group;
+    return MODBUS_RESET_INVALID_GROUP;`);
 });

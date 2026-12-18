@@ -60,9 +60,28 @@ test("manifest locates both index macros sharing a long prefix", async () => {
     const matches = facts.filter(m => m.name === "MODBUS_IDX_" + name);
     assert.equal(matches.length, 1);
     const [macro] = matches;
+    assert.equal(macro.macro_type, "register_index");
     assert.equal(macro.expression, "(" + i + ")");
     assert.equal(lines[macro.line - 1], "#define " + macro.name + "  " + macro.expression);
   }
+});
+
+test("only an exact non-reserved index in the index header is a register index", () => {
+  const input = {registers: [{type: "reserved", name: "Gap"}, {type: "UINT16", name: "Value"}]};
+  const files = {
+    "modbus_reg_idx_slave.h": [
+      "#define MODBUS_IDX_Gap  (0)",
+      "#define MODBUS_IDX_Value  (0)",
+      "#define MODBUS_IDX_Other  (1)",
+      "#define MODBUS_IDX_Value  (1)",
+      "#define MODBUS_IDX_Value  (2)"
+    ].join("\n"),
+    "modbus_reg_map_slave.h": "#define MODBUS_IDX_Value  (1)"
+  };
+  const matches = core.outputFacts(files, new Map(), input).public_macros.filter(m => m.macro_type === "register_index");
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].header, "modbus_reg_idx_slave.h");
+  assert.equal(matches[0].line, 4);
 });
 
 test("one deterministic package describes exact C/H bytes, rules and API ownership", async () => {
@@ -84,6 +103,10 @@ test("one deterministic package describes exact C/H bytes, rules and API ownersh
   assert(obj.public_apis.some(f => f.name === "modbus_parse_and_reply"));
   assert(obj.public_apis.some(f => f.name === "get_DeviceName_copy" && f.register === "DeviceName"));
   assert(obj.integration_hooks.some(f => f.name === "ModbusPort_RequestSend"));
+  const busy = obj.integration_hooks.filter(f => f.name.startsWith("modbus_user_is_busy_"));
+  assert.ok(busy.length && busy.every(f => f.header === "modbus_reg_busy_slave.h"));
+  const guards = obj.integration_hooks.filter(f => /^modbus_user_(write_check|group_validate)_/.test(f.name));
+  assert.ok(guards.length && guards.every(f => f.header === "modbus_reg_write_guard_slave.h"));
   assert(!obj.public_apis.some(f => f.name.includes("modbus_user_") || f.name === "ModbusPort_RequestSend"));
   for (const f of [...obj.public_apis, ...obj.public_macros, ...obj.integration_hooks]) {
     assert(code[f.header].split("\n")[f.line - 1].includes(f.name));

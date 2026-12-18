@@ -47,7 +47,7 @@ function casesFor(number) {
     .map(s => [s.given.facts, s.when.facts, s.then.decision]);
 }
 
-test("2.5 distinguishes public size macros, the BUSY hook contract and internal macros", () => {
+test("2.5 distinguishes sizes, the BUSY contract, register indices and internal macros", () => {
   const unused = {analysis_scope: "integrated", diagnostic: "unused_macro"};
   const sizes = data.rules.find(r => r.rule === "2.5").scenarios.filter(s => s.given.facts.macro_type === "public_size");
   assert.deepEqual(sizes.map(s => s.id), ["public_size_macro_generated_only", "public_size_macro"]);
@@ -57,7 +57,56 @@ test("2.5 distinguishes public size macros, the BUSY hook contract and internal 
     [{macro_type: "public_size"}, unused, "accepted"],
     [{macro_type: "busy_callback_constant", macro_name: "MB_TRUE", busy_callback_declared: true},
       {analysis_scope: "generated_only", diagnostic: "unused_macro"}, "accepted"],
+    [{macro_type: "register_index"}, {analysis_scope: "generated_only", diagnostic: "unused_macro"}, "accepted"],
     [{macro_type: "internal"}, unused, "action_required"]
+  ]);
+});
+
+test("2.7 accepts only explicit non-use for an interface shared across configurations", () => {
+  assert.deepEqual(casesFor("2.7"), [
+    [{shared_signature: true, used_in_other_configuration: true},
+      {unused_reason: "configuration", explicit_void: true}, "accepted"],
+    [{required_in_configuration: true}, {unused_reason: "missing_processing"}, "action_required"],
+    [{all_configurations_reviewed: true}, {unused_reason: "never_used"}, "action_required"],
+    [{explicit_void: true}, {unused_reason: "warning_only"}, "action_required"]
+  ]);
+});
+
+test("conditional policies require one matching, complete acceptance BDD in either catalog", () => {
+  const {checkDecisionCoverage} = require("./check-decision-coverage.cjs");
+  const html = fs.readFileSync(path.join(__dirname, "../modbus-regmap-editor.html"), "utf8");
+  const ids = checkDecisionCoverage(html);
+  assert.ok(ids.includes("2.7") && ids.includes("5.1") && ids.includes("SIZE-01"));
+  assert.ok(!ids.includes("7.3"));
+  function edit(change) {
+    const copy = structuredClone(data);
+    change(copy, copy.rules.find(r => r.rule === "2.7"));
+    return html.replace(/(<script id="modbus-design-decisions" type="application\/json">)[^<]+/,
+      (_, start) => start + JSON.stringify(copy));
+  }
+  for (const change of [
+    (c, rule) => c.rules.splice(c.rules.indexOf(rule), 1),
+    (c, rule) => c.rules.push(rule),
+    (_, rule) => { rule.reason = " "; },
+    (_, rule) => { rule.scenarios[0].given.text = ""; },
+    (_, rule) => { rule.scenarios[0].when.facts = {}; },
+    (_, rule) => { rule.scenarios[0].then.decision = "action_required"; },
+    (_, rule) => { rule.category = "tool_false_positive"; }
+  ]) assert.throws(() => checkDecisionCoverage(edit(change)), /2\.7/);
+  assert.throws(() => checkDecisionCoverage(edit(c => { c.generator_rules = []; })), /SIZE-01/);
+  const changed = html.replace(/(>2\.7<\/td>\s*<td[^>]*>)条件付許容/, "$1是正");
+  assert.throws(() => checkDecisionCoverage(changed), /2\.7/);
+  const unpaired = html.replace(/(>5\.4\.b<\/td>\s*<td[^>]*>)是正/, "$1条件付許容");
+  assert.throws(() => checkDecisionCoverage(unpaired), /5\.4\.b/);
+});
+
+test("5.1 requires separate evidence for generated names and integrated external identifiers", () => {
+  const api = {name_kind: "public_api", shared_prefix: true};
+  assert.deepEqual(casesFor("5.1"), [
+    [api, {analysis_scope: "generated_only", required_prefix_verified: true}, "accepted"],
+    [api, {analysis_scope: "integrated", distinguishable: "unknown"}, "review_required"],
+    [api, {analysis_scope: "integrated", distinguishable: true}, "accepted"],
+    [api, {analysis_scope: "integrated", distinguishable: false}, "action_required"]
   ]);
 });
 
@@ -95,13 +144,22 @@ test("8.7 accepts generated public APIs and retains review for unresolved integr
   ]);
 });
 
-test("21.16 accepts only a fully defined register representation at write commit", () => {
-  const commit = {operation: "commit_write_values", comparison: "memcmp"};
-  assert.deepEqual(casesFor("21.16"), [
-    [commit, {complete_defined_representation: true}, "accepted"],
-    [commit, {complete_defined_representation: false}, "action_required"]
+test("8.9 limits acceptance to the generated register table and numeric parameter tables", () => {
+  assert.deepEqual(casesFor("8.9"), [
+    [{object_role: "numeric_parameter_table"},
+      {analysis_scope: "generated_only", diagnostic: "single_function_reference"}, "accepted"],
+    [{object_role: "register_table"},
+      {analysis_scope: "generated_only", diagnostic: "single_function_reference"}, "accepted"]
   ]);
-  assert.equal(data.otherwise, "review_required");
+});
+
+test("10.5 no longer needs a casting exception", () => {
+  assert.ok(!data.rules.some(rule => rule.rule === "10.5"));
+});
+
+test("no design decision authorizes memcmp for a register write", () => {
+  assert.ok(!data.rules.some(rule => rule.rule === "21.16"));
+  assert.doesNotMatch(JSON.stringify(data), /\bmemcmp\b/);
 });
 
 test("7.3 requires an identified token at the reported location and keeps actual suffixes actionable", () => {

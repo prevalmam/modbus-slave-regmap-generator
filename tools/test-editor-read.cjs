@@ -138,7 +138,7 @@ test("broadcast reads remain silent and consecutive reads use current RAM", () =
 test("read removes the pointer list and sorter while keeping its transmit buffer local", () => {
   const {source} = fixture([row(0, "word")]);
   assert.doesNotMatch(source, /MAX_MATCHED_ENTRIES|sort_entries_by_address|\bmatched\[/);
-  assert.match(definition(source, "handle_modbus_read"), /uint8_t tx_buf\[256\];/);
+  assert.match(definition(source, "handle_modbus_read"), /modbus_uint8_t tx_buf\[256\];/);
   assert.doesNotMatch(definition(source, "find_read_entry_at_address"),
     /^\s*(?:const\s+)?(?:uint\d+_t|reg_table_entry_t)\s+\*?\w+\[/m);
 });
@@ -182,6 +182,6 @@ test("read lookup skips internal and write-only entries before the requested add
 
 test("the read handler stays private to the parser", () => {
   const {source} = fixture([row(0, "word")]);
-  assert.match(source, /^static int handle_modbus_read\([^;{}]*\)\s*\{/m);
-  assert.doesNotMatch(source, /^int handle_modbus_read\(/m);
+  assert.match(source, /^static int16_t handle_modbus_read\([^;{}]*\)\s*\{/m);
+  assert.doesNotMatch(source, /^int16_t handle_modbus_read\(/m);
 });

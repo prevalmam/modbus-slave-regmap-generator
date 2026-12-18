@@ -1,0 +1,7 @@
+[
+  "zerodiv",
+  "integerOverflow",
+  "shiftTooManyBits",
+  "unknownEvaluationOrder",
+  "uninitvar"
+]

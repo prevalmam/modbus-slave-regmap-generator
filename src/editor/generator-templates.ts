@@ -5,14 +5,11 @@ const REGMAP_HEADER = String.raw`#ifndef MODBUS_REG_MAP_SLAVE_H
 
 #include <stdint.h>
 
+@SCALAR_TYPES@
+
 /* Array length macros */
 @LENGTH_DEFS@
-/* NVM size and unused offset */
-#define NVM_TOTAL_SIZE     (@NVM_SIZE@U)
-#define NVM_OFFSET_UNUSED  (NVM_TOTAL_SIZE)
-
-/* Maximum byte size of one NVM-backed register entry. */
-#define NVM_MAX_ENTRY_SIZE_BYTES (@NVM_MAX_ENTRY_SIZE_BYTES@U)
+@persist_map@
 
 #endif
 `;
@@ -69,7 +66,7 @@ typedef enum {
  */
 typedef struct {
     uint16_t     modbus_addr;
-    uint16_t     nvm_offset;
+@persist_offset@
     uint16_t     size;
     uint16_t     value_index;
     reg_type_t   type;
@@ -81,32 +78,23 @@ typedef struct {
 
 @STORAGE@
 
-extern const reg_table_entry_t g_reg_table_slave[MODBUS_REG_TABLE_COUNT];
-extern const uint16_t g_reg_table_slave_size;
-
-@STRING_LENGTH_DECL@int modbus_string_field_is_valid(const char *data,
-                                 uint16_t field_size);
-
-#endif
+@STRING_LENGTH_DECL@#endif
 `;
 
-const REGMAP_FOOTER = String.raw`const uint16_t g_reg_table_slave_size = (uint16_t)(sizeof(g_reg_table_slave) / sizeof(g_reg_table_slave[0]));
-
-
-@STRING_LENGTH_IMPL@int modbus_string_field_is_valid(const char *data,
-                                 uint16_t field_size)
+const STRING_FIELD_VALIDATOR = String.raw`static int16_t modbus_string_field_is_valid(const char *data,
+                                        uint16_t field_size)
 {
-    int valid = 0;
+    int16_t valid = 0;
 
     if ((data != (void *)0) && (field_size != 0U))
     {
         uint16_t i = 0U;
-        int found_nul = 0;
+        int16_t found_nul = 0;
 
         valid = 1;
         while ((i < field_size) && (valid != 0))
         {
-            unsigned char ch = (unsigned char)data[i];
+            modbus_uint8_t ch = (modbus_uint8_t)data[i];
 
             if (ch == 0U)
             {
@@ -130,7 +118,7 @@ const REGMAP_FOOTER = String.raw`const uint16_t g_reg_table_slave_size = (uint16
 const ACCESS_HEADER_START = String.raw`#ifndef MODBUS_REG_ACCESS_SLAVE_H
 #define MODBUS_REG_ACCESS_SLAVE_H
 
-#include <stdint.h>
+#include "modbus_reg_map_slave.h"
 
 /* Access constants and function prototypes */`;
 
@@ -152,7 +140,7 @@ static void write_nvm_if_used(uint16_t offset)
 }
 `;
 
-const ACCESS_STRING_HELPERS = String.raw`static uint16_t string_length_limited(const char *value, uint16_t max_size)
+const ACCESS_STRING_HELPERS = String.raw`static uint16_t slave_string_length_limited(const char *value, uint16_t max_size)
 {
     uint16_t len = 0U;
 
@@ -170,19 +158,19 @@ const ACCESS_STRING_HELPERS = String.raw`static uint16_t string_length_limited(c
     return len;
 }
 
-static int is_valid_string_value(const char *value, uint16_t max_chars)
+static int16_t slave_is_valid_string_value(const char *value, uint16_t max_chars)
 {
-    int valid = 0;
+    int16_t valid = 0;
 
     if ((value != (void *)0) && (max_chars != 0U))
     {
         uint16_t i = 0U;
-        unsigned char ch = (unsigned char)value[i];
+        modbus_uint8_t ch = (modbus_uint8_t)value[i];
 
         while ((i < max_chars) && (ch >= 0x20U) && (ch <= 0x7EU))
         {
             ++i;
-            ch = (unsigned char)value[i];
+            ch = (modbus_uint8_t)value[i];
         }
         if (ch == 0U)
         {
@@ -191,19 +179,33 @@ static int is_valid_string_value(const char *value, uint16_t max_chars)
     }
     return valid;
 }
+`;
 
-/* Compare the entire register field, including padding after any NUL. */
-static int is_same_string_field(const char *lhs, const char *rhs, size_t field_size)
+const STRING_COMPARISON = String.raw`/* Both fields are validated and zero-padded after the first NUL.
+ * Stop at a mismatch or matching NUL. A full field need not have a NUL.
+ */
+static int16_t is_same_string_field(const char *lhs, const char *rhs, uint16_t size)
 {
-    size_t i;
-    int same = 1;
+    uint16_t i = 0U;
+    int16_t same = 1;
+    int16_t finished = 0;
 
-    for (i = 0U; i < field_size; ++i)
+    while ((i < size) && (finished == 0))
     {
         if (lhs[i] != rhs[i])
         {
             same = 0;
+            finished = 1;
         }
+        else if (lhs[i] == '\0')
+        {
+            finished = 1;
+        }
+        else
+        {
+            /* @no_action */
+        }
+        ++i;
     }
     return same;
 }
@@ -218,17 +220,17 @@ const PARSER_HEADER = String.raw`/*
 #ifndef MODBUSLAYER_MODBUS_PARSER_H_
 #define MODBUSLAYER_MODBUS_PARSER_H_
 
-#include <stdint.h>
+#include "modbus_reg_map_slave.h"
 
 #define MODBUS_EXCEPTION_SLAVE_DEVICE_BUSY  (0x06U)
 
-extern void ModbusPort_RequestSend(const uint8_t *frame, uint16_t length);
+extern void ModbusPort_RequestSend(const modbus_uint8_t *frame, uint16_t length);
 
 /* Implement in handwritten code. Return nonzero to accept the address. */
-uint8_t modbus_user_accept_slave_address(uint8_t address);
+modbus_uint8_t modbus_user_accept_slave_address(modbus_uint8_t address);
 
-void modbus_send_exception_response(uint8_t slave_addr, uint8_t function_code, uint8_t exception_code);
-void modbus_parse_and_reply(const uint8_t *rx_buf, uint16_t len);
+void modbus_send_exception_response(modbus_uint8_t slave_addr, modbus_uint8_t function_code, modbus_uint8_t exception_code);
+void modbus_parse_and_reply(const modbus_uint8_t *rx_buf, uint16_t len);
 
 #endif /* MODBUSLAYER_MODBUS_PARSER_H_ */
 `;
@@ -236,9 +238,9 @@ void modbus_parse_and_reply(const uint8_t *rx_buf, uint16_t len);
 const READ_WORDS = String.raw`            for (j = 0U; j < entry->length; ++j)
             {
                 uint16_t v = g_mb_ram_uint16[entry->value_index + j];
-                tx_buf[used] = (uint8_t)(v >> 8);
+                tx_buf[used] = (modbus_uint8_t)(v >> 8);
                 ++used;
-                tx_buf[used] = (uint8_t)(v & 0xFFU);
+                tx_buf[used] = (modbus_uint8_t)(v & 0xFFU);
                 ++used;
             }`;
 
@@ -248,6 +250,7 @@ const PARSER_SOURCE = String.raw`#include "modbus_parser.h"
 #include "modbus_reg_idx_slave.h"
 #include "modbus_reg_update_notify_slave.h"
 #include "modbus_reg_nvm_slave.h"
+#include "modbus_reg_busy_slave.h"
 #include "modbus_reg_write_guard_slave.h"
 #include <string.h>
 
@@ -269,18 +272,22 @@ const PARSER_SOURCE = String.raw`#include "modbus_parser.h"
 #define MODBUS_WRITE_MULTI_MAX_REGS        (${MAX_WRITE_REGISTERS}U)
 
 #define MODBUS_REG_SIZE_BYTES    (${REGISTER_BYTES}U)
+#define MODBUS_U32_SIZE_BYTES    (2U * MODBUS_REG_SIZE_BYTES)
+#define MODBUS_BITS_PER_BYTE     (8U)
+#define MODBUS_CRC_INITIAL       (0xFFFFU)
+#define MODBUS_CRC_POLYNOMIAL    (0xA001U)
 #define MODBUS_MAX_DATA_LENGTH   (MODBUS_WRITE_MULTI_MAX_REGS * MODBUS_REG_SIZE_BYTES)
 
-static void modbus_send_write_single_ack(uint8_t slave_addr, uint16_t addr, const uint8_t *value);
+static void modbus_send_write_single_ack(modbus_uint8_t slave_addr, uint16_t addr, const modbus_uint8_t *value);
 
-static void modbus_send_frame(uint8_t slave_addr, const uint8_t *frame, uint16_t length);
+static void modbus_send_frame(modbus_uint8_t slave_addr, const modbus_uint8_t *frame, uint16_t length);
 
-static void modbus_send_echo_response(uint8_t slave_addr, const uint8_t *rx_buf, uint16_t len);
-static void modbus_send_write_multi_ack(uint8_t slave_addr, uint16_t start_addr, uint16_t num_regs);
-static int handle_modbus_multi_write(uint16_t start_addr, uint16_t num_regs, const uint8_t *data);
-static int modbus_validate_crc(const uint8_t* frame, uint16_t length);
+static void modbus_send_echo_response(modbus_uint8_t slave_addr, const modbus_uint8_t *rx_buf, uint16_t len);
+static void modbus_send_write_multi_ack(modbus_uint8_t slave_addr, uint16_t start_addr, uint16_t num_regs);
+static int16_t handle_modbus_multi_write(uint16_t start_addr, uint16_t num_regs, const modbus_uint8_t *data);
+static int16_t modbus_validate_crc(const modbus_uint8_t* frame, uint16_t length);
 
-static uint16_t modbus_append_crc(uint8_t* frame, uint16_t len_without_crc);
+static uint16_t modbus_append_crc(modbus_uint8_t* frame, uint16_t len_without_crc);
 
 static const reg_table_entry_t *find_read_entry_at_address(uint16_t address,
                                                          uint16_t end_addr,
@@ -296,11 +303,11 @@ static const reg_table_entry_t *find_read_entry_at_address(uint16_t address,
     const reg_table_entry_t *found = (void *)0;
 
     i = *cursor;
-    remaining = g_reg_table_slave_size;
+    remaining = MODBUS_REG_TABLE_COUNT;
     while (remaining != 0U)
     {
         --remaining;
-        if (i >= g_reg_table_slave_size)
+        if (i >= MODBUS_REG_TABLE_COUNT)
         {
             i = 0U;
         }
@@ -325,7 +332,7 @@ static const reg_table_entry_t *find_read_entry_at_address(uint16_t address,
     return found;
 }
 
-static void modbus_send_frame(uint8_t slave_addr, const uint8_t *frame, uint16_t length)
+static void modbus_send_frame(modbus_uint8_t slave_addr, const modbus_uint8_t *frame, uint16_t length)
 {
     /* Broadcast requests (address 0) are applied without any response:
        no slave may answer a broadcast frame on a shared bus. */
@@ -335,12 +342,12 @@ static void modbus_send_frame(uint8_t slave_addr, const uint8_t *frame, uint16_t
     }
 }
 
-static int append_read_entry(const reg_table_entry_t *entry, uint8_t *tx_buf, uint16_t *position)
+static int16_t append_read_entry(const reg_table_entry_t *entry, modbus_uint8_t *tx_buf, uint16_t *position)
 {
-    int result = 0;
+    int16_t result = 0;
     uint16_t used = *position;
     uint16_t j;
-    const unsigned char *src;
+    const modbus_uint8_t *src;
 
     switch (entry->type)
     {
@@ -364,14 +371,14 @@ static int append_read_entry(const reg_table_entry_t *entry, uint8_t *tx_buf, ui
                 for (j = 0U; j < entry->length; ++j)
                 {
                     uint32_t v;
-                    (void)memcpy((unsigned char *)&v, &src[j * 4U], sizeof(v));
-                    tx_buf[used] = (uint8_t)(v >> 24);
+                    (void)memmove((modbus_uint8_t *)&v, &src[j * 4U], sizeof(v));
+                    tx_buf[used] = (modbus_uint8_t)(v >> 24);
                     ++used;
-                    tx_buf[used] = (uint8_t)((v >> 16) & 0xFFU);
+                    tx_buf[used] = (modbus_uint8_t)((v >> 16) & 0xFFU);
                     ++used;
-                    tx_buf[used] = (uint8_t)((v >> 8) & 0xFFU);
+                    tx_buf[used] = (modbus_uint8_t)((v >> 8) & 0xFFU);
                     ++used;
-                    tx_buf[used] = (uint8_t)(v & 0xFFU);
+                    tx_buf[used] = (modbus_uint8_t)(v & 0xFFU);
                     ++used;
                 }
             }
@@ -416,15 +423,15 @@ static int append_read_entry(const reg_table_entry_t *entry, uint8_t *tx_buf, ui
     return result;
 }
 
-static int handle_modbus_read(uint8_t slave_addr, uint16_t start_addr, uint16_t num_regs)
+static int16_t handle_modbus_read(modbus_uint8_t slave_addr, uint16_t start_addr, uint16_t num_regs)
 {
     uint16_t end_addr;
     uint16_t expected;
     uint16_t cursor;
     uint16_t first_index;
-    uint8_t tx_buf[256];
+    modbus_uint8_t tx_buf[256];
     uint16_t used = 0U;
-    int result = 0;
+    int16_t result = 0;
 
     const reg_table_entry_t *entry;
 
@@ -457,7 +464,7 @@ static int handle_modbus_read(uint8_t slave_addr, uint16_t start_addr, uint16_t 
         ++used;
         tx_buf[used] = 0x03;
         ++used;
-        tx_buf[used] = (uint8_t)(num_regs * 2U);
+        tx_buf[used] = (modbus_uint8_t)(num_regs * 2U);
         ++used;
 
         cursor = first_index;
@@ -487,7 +494,7 @@ static int handle_modbus_read(uint8_t slave_addr, uint16_t start_addr, uint16_t 
     return result;
 }
 
-static void process_read_request(uint8_t slave_addr, const uint8_t *rx_buf, uint16_t len)
+static void process_read_request(modbus_uint8_t slave_addr, const modbus_uint8_t *rx_buf, uint16_t len)
 {
     if (len == MODBUS_MIN_FRAME_LENGTH)
     {
@@ -500,7 +507,7 @@ static void process_read_request(uint8_t slave_addr, const uint8_t *rx_buf, uint
         }
         else
         {
-            int status = handle_modbus_read(slave_addr, start_addr, num_regs);
+            int16_t status = handle_modbus_read(slave_addr, start_addr, num_regs);
 
             if (status != 0)
             {
@@ -514,14 +521,14 @@ static void process_read_request(uint8_t slave_addr, const uint8_t *rx_buf, uint
     }
 }
 
-static void process_single_write_request(uint8_t slave_addr, const uint8_t *rx_buf, uint16_t len)
+static void process_single_write_request(modbus_uint8_t slave_addr, const modbus_uint8_t *rx_buf, uint16_t len)
 {
     if (len == MODBUS_MIN_FRAME_LENGTH)
     {
         uint16_t start_addr = (uint16_t)(((uint16_t)rx_buf[2] << 8U) | rx_buf[3]);
 
-        const uint8_t *data = &rx_buf[4];
-        int status = handle_modbus_multi_write(start_addr, 1U, data);
+        const modbus_uint8_t *data = &rx_buf[4];
+        int16_t status = handle_modbus_multi_write(start_addr, 1U, data);
 
         if (status == 0)
         {
@@ -530,7 +537,7 @@ static void process_single_write_request(uint8_t slave_addr, const uint8_t *rx_b
         }
         else
         {
-            modbus_send_exception_response(slave_addr, MODBUS_FUNC_WRITE_SINGLE_REG, (uint8_t)status);
+            modbus_send_exception_response(slave_addr, MODBUS_FUNC_WRITE_SINGLE_REG, (modbus_uint8_t)status);
         }
     }
     else
@@ -539,7 +546,7 @@ static void process_single_write_request(uint8_t slave_addr, const uint8_t *rx_b
     }
 }
 
-static void process_multi_write_request(uint8_t slave_addr, const uint8_t *rx_buf, uint16_t len)
+static void process_multi_write_request(modbus_uint8_t slave_addr, const modbus_uint8_t *rx_buf, uint16_t len)
 {
     if (len >= (MODBUS_WRITE_MULTI_HEADER_LENGTH + 2U)) /* 7 + CRC */
     {
@@ -548,12 +555,12 @@ static void process_multi_write_request(uint8_t slave_addr, const uint8_t *rx_bu
 
         if ((num_regs > 0U) &&
             (num_regs <= MODBUS_WRITE_MULTI_MAX_REGS) &&
-            (rx_buf[6] == (uint8_t)(num_regs * MODBUS_REG_SIZE_BYTES)) &&
+            (rx_buf[6] == (modbus_uint8_t)(num_regs * MODBUS_REG_SIZE_BYTES)) &&
             (len == (uint16_t)(MODBUS_WRITE_MULTI_HEADER_LENGTH +
                               (num_regs * MODBUS_REG_SIZE_BYTES) + 2U)))
         {
-            const uint8_t *data = &rx_buf[7];
-            int status = handle_modbus_multi_write(start_addr, num_regs, data);
+            const modbus_uint8_t *data = &rx_buf[7];
+            int16_t status = handle_modbus_multi_write(start_addr, num_regs, data);
 
             if (status == 0)
             {
@@ -562,7 +569,7 @@ static void process_multi_write_request(uint8_t slave_addr, const uint8_t *rx_bu
             }
             else
             {
-                modbus_send_exception_response(slave_addr, MODBUS_FUNC_WRITE_MULTIPLE_REGS, (uint8_t)status);
+                modbus_send_exception_response(slave_addr, MODBUS_FUNC_WRITE_MULTIPLE_REGS, (modbus_uint8_t)status);
             }
         }
         else
@@ -576,11 +583,11 @@ static void process_multi_write_request(uint8_t slave_addr, const uint8_t *rx_bu
     }
 }
 
-void modbus_parse_and_reply(const uint8_t *rx_buf, uint16_t len)
+void modbus_parse_and_reply(const modbus_uint8_t *rx_buf, uint16_t len)
 {
-    uint8_t slave_addr = 0U;
-    uint8_t function = 0U;
-    int valid_frame = 0;
+    modbus_uint8_t slave_addr = 0U;
+    modbus_uint8_t function = 0U;
+    int16_t valid_frame = 0;
 
     if ((rx_buf != (void *)0) && (len >= MODBUS_MIN_FRAME_LENGTH) &&
         (len <= MODBUS_MAX_FRAME_LENGTH))
@@ -633,10 +640,10 @@ void modbus_parse_and_reply(const uint8_t *rx_buf, uint16_t len)
     }
 }
 
-void modbus_send_echo_response(uint8_t slave_addr, const uint8_t *rx_buf, uint16_t len)
+void modbus_send_echo_response(modbus_uint8_t slave_addr, const modbus_uint8_t *rx_buf, uint16_t len)
 {
-    uint8_t frame[256];
-    int is_valid = 1;
+    modbus_uint8_t frame[256];
+    int16_t is_valid = 1;
 
     if ((rx_buf == (void *)0) || (len < MODBUS_MIN_FRAME_LENGTH))
     {
@@ -669,30 +676,30 @@ void modbus_send_echo_response(uint8_t slave_addr, const uint8_t *rx_buf, uint16
     }
 }
 
-@ATOMIC@void modbus_send_write_multi_ack(uint8_t slave_addr, uint16_t start_addr, uint16_t num_regs)
+@ATOMIC@void modbus_send_write_multi_ack(modbus_uint8_t slave_addr, uint16_t start_addr, uint16_t num_regs)
 {
-    uint8_t tx_buf[8U];  /* addr + func + addr(2) + count(2) + CRC(2) */
+    modbus_uint8_t tx_buf[8U];  /* addr + func + addr(2) + count(2) + CRC(2) */
 
     tx_buf[0] = slave_addr;
     tx_buf[1] = MODBUS_FUNC_WRITE_MULTIPLE_REGS;
-    tx_buf[2] = (uint8_t)(start_addr >> 8U);
-    tx_buf[3] = (uint8_t)(start_addr & 0xFFU);
-    tx_buf[4] = (uint8_t)(num_regs >> 8U);
-    tx_buf[5] = (uint8_t)(num_regs & 0xFFU);
+    tx_buf[2] = (modbus_uint8_t)(start_addr >> 8U);
+    tx_buf[3] = (modbus_uint8_t)(start_addr & 0xFFU);
+    tx_buf[4] = (modbus_uint8_t)(num_regs >> 8U);
+    tx_buf[5] = (modbus_uint8_t)(num_regs & 0xFFU);
 
     (void)modbus_append_crc(tx_buf, 6U);
 
     modbus_send_frame(slave_addr, tx_buf, 8U);
 }
 
-void modbus_send_write_single_ack(uint8_t slave_addr, uint16_t addr, const uint8_t *value)
+void modbus_send_write_single_ack(modbus_uint8_t slave_addr, uint16_t addr, const modbus_uint8_t *value)
 {
-    uint8_t tx_buf[8U];  /* addr + func + reg_addr(2) + value(2) + CRC(2) */
+    modbus_uint8_t tx_buf[8U];  /* addr + func + reg_addr(2) + value(2) + CRC(2) */
 
     tx_buf[0] = slave_addr;
     tx_buf[1] = MODBUS_FUNC_WRITE_SINGLE_REG;
-    tx_buf[2] = (uint8_t)(addr >> 8U);
-    tx_buf[3] = (uint8_t)(addr & 0xFFU);
+    tx_buf[2] = (modbus_uint8_t)(addr >> 8U);
+    tx_buf[3] = (modbus_uint8_t)(addr & 0xFFU);
     tx_buf[4] = value[0];
     tx_buf[5] = value[1];
 
@@ -701,24 +708,22 @@ void modbus_send_write_single_ack(uint8_t slave_addr, uint16_t addr, const uint8
     modbus_send_frame(slave_addr, tx_buf, 8U);
 }
 
-static uint16_t calculate_crc(const uint8_t *frame, uint16_t length)
+static uint16_t calculate_crc(const modbus_uint8_t *frame, uint16_t length)
 {
-    uint16_t crc = 0xFFFFU;
+    uint16_t crc = MODBUS_CRC_INITIAL;
     uint16_t i;
-    uint8_t j;
+    modbus_uint8_t j;
 
     for (i = 0U; i < length; ++i)
     {
-        uint16_t byte;
-
-        byte = (uint16_t)frame[i];
+        const uint16_t byte = (uint16_t)frame[i];
         crc ^= byte;
 
-        for (j = 0U; j < 8U; ++j)
+        for (j = 0U; j < MODBUS_BITS_PER_BYTE; ++j)
         {
             if ((crc & 0x0001U) != 0U)
             {
-                crc = (uint16_t)((crc >> 1U) ^ 0xA001U);
+                crc = (uint16_t)((crc >> 1U) ^ MODBUS_CRC_POLYNOMIAL);
             }
             else
             {
@@ -730,9 +735,9 @@ static uint16_t calculate_crc(const uint8_t *frame, uint16_t length)
     return crc;
 }
 
-int modbus_validate_crc(const uint8_t* frame, uint16_t length)
+int16_t modbus_validate_crc(const modbus_uint8_t* frame, uint16_t length)
 {
-    int result = 0;
+    int16_t result = 0;
 
     if (length >= 3U)
     {
@@ -751,9 +756,9 @@ int modbus_validate_crc(const uint8_t* frame, uint16_t length)
     return result;
 }
 
-void modbus_send_exception_response(uint8_t slave_addr, uint8_t function_code, uint8_t exception_code)
+void modbus_send_exception_response(modbus_uint8_t slave_addr, modbus_uint8_t function_code, modbus_uint8_t exception_code)
 {
-    uint8_t response[5];
+    modbus_uint8_t response[5];
     uint16_t len;
     response[0] = slave_addr;
     response[1] = function_code | 0x80U;
@@ -764,12 +769,12 @@ void modbus_send_exception_response(uint8_t slave_addr, uint8_t function_code, u
     modbus_send_frame(slave_addr, response, len);
 }
 
-uint16_t modbus_append_crc(uint8_t* frame, uint16_t len_without_crc)
+uint16_t modbus_append_crc(modbus_uint8_t* frame, uint16_t len_without_crc)
 {
     uint16_t crc = calculate_crc(frame, len_without_crc);
 
-    frame[len_without_crc]     = (uint8_t)(crc & 0xFFU);
-    frame[len_without_crc + 1U] = (uint8_t)((crc >> 8U) & 0xFFU);
+    frame[len_without_crc]     = (modbus_uint8_t)(crc & 0xFFU);
+    frame[len_without_crc + 1U] = (modbus_uint8_t)((crc >> 8U) & 0xFFU);
 
     return (uint16_t)(len_without_crc + 2U);
 }
@@ -782,7 +787,7 @@ const PARSER_SNAPSHOT_HELPERS = String.raw`static void snapshot_initialize(modbu
 
 static void record_group_write(struct modbus_write_plan *plan,
                                uint16_t table_index,
-                               const unsigned char *after_value)
+                               const modbus_uint8_t *after_value)
 {
     switch (table_index)
     {
@@ -803,11 +808,11 @@ static const reg_table_entry_t *find_entry_at_address(
     const reg_table_entry_t *found = (void *)0;
 
     i = *cursor;
-    remaining = g_reg_table_slave_size;
+    remaining = MODBUS_REG_TABLE_COUNT;
     while (remaining != 0U)
     {
         --remaining;
-        if (i >= g_reg_table_slave_size)
+        if (i >= MODBUS_REG_TABLE_COUNT)
         {
             i = 0U;
         }
@@ -829,91 +834,88 @@ static uint16_t entry_register_count(const reg_table_entry_t *entry)
     return (uint16_t)(entry->size / MODBUS_REG_SIZE_BYTES);
 }
 
-static int decode_uint16_entry(const reg_table_entry_t *entry,
-                               const uint8_t *data,
-                               uint8_t *after_value)
+static uint16_t read_be16(const modbus_uint8_t *data)
+{
+    return (uint16_t)(((uint16_t)data[0] << MODBUS_BITS_PER_BYTE) | (uint16_t)data[1]);
+}
+
+static uint32_t read_be32(const modbus_uint8_t *data)
+{
+    const uint32_t high = (uint32_t)read_be16(data);
+    const uint32_t low = (uint32_t)read_be16(&data[MODBUS_REG_SIZE_BYTES]);
+
+    return (high << (MODBUS_REG_SIZE_BYTES * MODBUS_BITS_PER_BYTE)) | low;
+}
+
+static int16_t decode_uint16_entry(const reg_table_entry_t *entry,
+                               const modbus_uint8_t *data,
+                               modbus_uint8_t *after_value)
 {
     uint16_t i = 0U;
-    int result = 0;
-@if_uint16@    uint16_t min16;@end@
-    uint16_t max16;
+    int16_t result = 0;
+@if_uint16@    const uint16_t min16 = @min_uint16@;@end@
+    const uint16_t max16 = @max_uint16@;
 
-@if_uint16@    min16 = @min_uint16@;@end@
-    max16 = @max_uint16@;
     while ((result == 0) && (i < entry->length))
     {
-        uint16_t value16;
+        uint16_t value16 = read_be16(&data[i * MODBUS_REG_SIZE_BYTES]);
 
-        value16 = (uint16_t)(((uint16_t)data[i * 2U] << 8U) |
-                             (uint16_t)data[(i * 2U) + 1U]);
         if (@if_uint16@(value16 < min16) || @end@(value16 > max16))
         {
             result = -1;
         }
         else
         {
-            (void)memcpy(&after_value[i * sizeof(value16)],
-                         (unsigned char *)&value16, sizeof(value16));
+            (void)memmove(&after_value[i * sizeof(value16)],
+                         (modbus_uint8_t *)&value16, sizeof(value16));
         }
         ++i;
     }
     return result;
 }
 
-static int decode_uint32_entry(const reg_table_entry_t *entry,
-                               const uint8_t *data,
-                               uint8_t *after_value)
+static int16_t decode_uint32_entry(const reg_table_entry_t *entry,
+                               const modbus_uint8_t *data,
+                               modbus_uint8_t *after_value)
 {
     uint16_t i = 0U;
-    int result = 0;
-@if_uint32@    uint32_t min32;@end@
-    uint32_t max32;
+    int16_t result = 0;
+@if_uint32@    const uint32_t min32 = @min_uint32@;@end@
+    const uint32_t max32 = @max_uint32@;
 
-@if_uint32@    min32 = @min_uint32@;@end@
-    max32 = @max_uint32@;
     while ((result == 0) && (i < entry->length))
     {
-        uint32_t value32;
+        uint32_t value32 = read_be32(&data[i * MODBUS_U32_SIZE_BYTES]);
 
-        value32 = ((uint32_t)data[i * 4U] << 24U) |
-                  ((uint32_t)data[(i * 4U) + 1U] << 16U) |
-                  ((uint32_t)data[(i * 4U) + 2U] << 8U) |
-                  (uint32_t)data[(i * 4U) + 3U];
         if (@if_uint32@(value32 < min32) || @end@(value32 > max32))
         {
             result = -1;
         }
         else
         {
-            (void)memcpy(&after_value[i * sizeof(value32)],
-                         (unsigned char *)&value32, sizeof(value32));
+            (void)memmove(&after_value[i * sizeof(value32)],
+                         (modbus_uint8_t *)&value32, sizeof(value32));
         }
         ++i;
     }
     return result;
 }
 
-static int decode_float_entry(const reg_table_entry_t *entry,
-                              const uint8_t *data,
-                              uint8_t *after_value)
+static int16_t decode_float_entry(const reg_table_entry_t *entry,
+                              const modbus_uint8_t *data,
+                              modbus_uint8_t *after_value)
 {
     uint16_t i = 0U;
-    int result = 0;
-    float min_float;
-    float max_float;
+    int16_t result = 0;
+    const modbus_float32_t min_float = @min_float@;
+    const modbus_float32_t max_float = @max_float@;
 
-    min_float = @min_float@;
-    max_float = @max_float@;
     while ((result == 0) && (i < entry->length))
     {
-        uint32_t wire_bits;
-        float decoded;
+        uint32_t wire_bits = read_be32(&data[i * MODBUS_U32_SIZE_BYTES]);
+        modbus_float32_t decoded;
 
-        wire_bits = ((uint32_t)data[i * 4U] << 24U) |
-                    ((uint32_t)data[(i * 4U) + 1U] << 16U) |
-                    ((uint32_t)data[(i * 4U) + 2U] << 8U) |
-                    (uint32_t)data[(i * 4U) + 3U];
-        (void)memcpy((unsigned char *)&decoded, (unsigned char *)&wire_bits, sizeof(decoded));
+        (void)memmove((modbus_uint8_t *)&decoded, (modbus_uint8_t *)&wire_bits, sizeof(decoded));
         if (!((decoded >= min_float) &&
               (decoded <= max_float)))
         {
@@ -921,19 +923,19 @@ static int decode_float_entry(const reg_table_entry_t *entry,
         }
         else
         {
-            (void)memcpy(&after_value[i * sizeof(decoded)],
-                         (unsigned char *)&decoded, sizeof(decoded));
+            (void)memmove(&after_value[i * sizeof(decoded)],
+                         (modbus_uint8_t *)&decoded, sizeof(decoded));
         }
         ++i;
     }
     return result;
 }
 
-static int decode_string_entry(const reg_table_entry_t *entry,
-                               const uint8_t *data,
-                               uint8_t *after_value)
+static int16_t decode_string_entry(const reg_table_entry_t *entry,
+                               const modbus_uint8_t *data,
+                               modbus_uint8_t *after_value)
 {
-    int result = 0;
+    int16_t result = 0;
     if (modbus_string_field_is_valid(
             (const char *)data, entry->size) == 0)
     {
@@ -941,16 +943,16 @@ static int decode_string_entry(const reg_table_entry_t *entry,
     }
     else
     {
-        (void)memcpy(after_value, data, entry->size);
+        (void)memmove(after_value, data, entry->size);
     }
     return result;
 }
 
-static int decode_entry_after_value(const reg_table_entry_t *entry,
-                                    const uint8_t *data,
-                                    uint8_t *after_value)
+static int16_t decode_entry_after_value(const reg_table_entry_t *entry,
+                                    const modbus_uint8_t *data,
+                                    modbus_uint8_t *after_value)
 {
-    int result = 0;
+    int16_t result = 0;
 
     /* The generator assigns one min/max pair to all elements of each numeric entry. */
     switch (entry->type)
@@ -1010,7 +1012,7 @@ static modbus_write_result_t normalize_user_write_result(
 static modbus_write_result_t run_user_write_check(
     uint16_t table_index,
     const reg_table_entry_t *entry,
-    const unsigned char *after_value)
+    const modbus_uint8_t *after_value)
 {
 @WRITE_CHECK_BODY@
 }
@@ -1026,12 +1028,12 @@ struct modbus_write_plan
 
 @SNAPSHOT_HELPERS@
 /* Check the whole range before decoding or invoking value checks. */
-static int check_write_range(struct modbus_write_plan *plan,
+static int16_t check_write_range(struct modbus_write_plan *plan,
                              uint16_t start_addr,
                              uint16_t num_regs,
-                             const uint8_t *data)
+                             const modbus_uint8_t *data)
 {
-    int result = 0;
+    int16_t result = 0;
     uint16_t expected = start_addr;
     uint16_t cursor = 0U;
     uint32_t end_addr32 = (uint32_t)start_addr + (uint32_t)num_regs;
@@ -1082,7 +1084,7 @@ static int check_write_range(struct modbus_write_plan *plan,
              * any callback or commit if even one destination is unavailable. */
             else if (modbus_reg_bytes(entry) == (void *)0)
             {
-                result = (int)MODBUS_WRITE_DEVICE_FAILURE;
+                result = (int16_t)MODBUS_WRITE_DEVICE_FAILURE;
             }
             else
             {
@@ -1100,11 +1102,11 @@ static int check_write_range(struct modbus_write_plan *plan,
 }
 
 /* Stage native bytes at the request offset. Only commit writes to register RAM. */
-static int prepare_write_values(@PLAN_QUALIFIER@struct modbus_write_plan *plan,
-                                const uint8_t *data,
-                                uint8_t *scratch)
+static int16_t prepare_write_values(@PLAN_QUALIFIER@struct modbus_write_plan *plan,
+                                const modbus_uint8_t *data,
+                                modbus_uint8_t *scratch)
 {
-    int result = 0;
+    int16_t result = 0;
     uint16_t cursor = plan->first_index;
     uint16_t expected = plan->start_addr;
 
@@ -1115,7 +1117,7 @@ static int prepare_write_values(@PLAN_QUALIFIER@struct modbus_write_plan *plan,
         uint16_t table_index;
         const reg_table_entry_t *entry;
         uint16_t offset = (uint16_t)((expected - plan->start_addr) * MODBUS_REG_SIZE_BYTES);
-        uint8_t *after_value = &scratch[offset];
+        modbus_uint8_t *after_value = &scratch[offset];
 
         entry = find_entry_at_address(expected, &table_index, &cursor);
         if (decode_entry_after_value(entry, &data[offset], after_value) != 0)
@@ -1124,7 +1126,7 @@ static int prepare_write_values(@PLAN_QUALIFIER@struct modbus_write_plan *plan,
         }
         else
         {
-            result = (int)normalize_user_write_result(
+            result = (int16_t)normalize_user_write_result(
                 run_user_write_check(table_index, entry, after_value));
         }
         if (result == 0)
@@ -1136,55 +1138,79 @@ static int prepare_write_values(@PLAN_QUALIFIER@struct modbus_write_plan *plan,
     return result;
 }
 
-static int validate_write_groups(const struct modbus_write_plan *plan)
+static int16_t validate_write_groups(const struct modbus_write_plan *plan)
 {
-    int result = 0;
+    int16_t result = 0;
 
 @GROUP_VALIDATE@
     return result;
 }
 
+/* Compare numeric storage byte for byte. Zero is data.
+ * Stop at the first difference, preserving representation changes.
+ */
+static int16_t is_same_binary_field(const modbus_uint8_t *lhs,
+                                const modbus_uint8_t *rhs,
+                                uint16_t size)
+{
+    uint16_t i = 0U;
+    int16_t same = 1;
+
+    while ((i < size) && (same != 0))
+    {
+        if (lhs[i] != rhs[i])
+        {
+            same = 0;
+        }
+        ++i;
+    }
+    return same;
+}
+
 /* Use the same offsets only after all checks have passed. */
 static void commit_write_values(const struct modbus_write_plan *plan,
-                                const uint8_t *scratch)
+                                const modbus_uint8_t *scratch)
 {
     uint16_t expected = plan->start_addr;
     uint16_t cursor = plan->first_index;
-    uint8_t nvm_changed = 0U;
+@persist_changed@
 
     while (expected != plan->end_addr)
     {
         uint16_t table_index;
         const reg_table_entry_t *entry;
         uint16_t offset = (uint16_t)((expected - plan->start_addr) * MODBUS_REG_SIZE_BYTES);
-        const uint8_t *after_value = &scratch[offset];
-        unsigned char *ram;
+        const modbus_uint8_t *after_value = &scratch[offset];
+        modbus_uint8_t *ram;
+        int16_t same;
 
         entry = find_entry_at_address(expected, &table_index, &cursor);
         ram = modbus_reg_bytes(entry);
-        if (memcmp(ram, after_value, entry->size) != 0)
+        if (entry->type == REG_TYPE_STRING)
         {
-            (void)memcpy(ram, after_value, entry->size);
-            if (entry->nvm_offset != NVM_OFFSET_UNUSED)
-            {
-                nvm_changed = 1U;
-            }
+            same = is_same_string_field((const char *)ram, (const char *)after_value, entry->size);
+        }
+        else
+        {
+            same = is_same_binary_field(ram, after_value, entry->size);
+        }
+        if (same == 0)
+        {
+            (void)memmove(ram, after_value, entry->size);
+@persist_compare@
         }
         expected = (uint16_t)(expected + entry_register_count(entry));
     }
-    if (nvm_changed != 0U)
-    {
-        modbus_reg_nvm_mark_dirty();
-    }
+@persist_commit@
 }
 
-static int handle_modbus_multi_write(uint16_t start_addr,
+static int16_t handle_modbus_multi_write(uint16_t start_addr,
                                      uint16_t num_regs,
-                                     const uint8_t *data)
+                                     const modbus_uint8_t *data)
 {
-    static uint8_t s_write_scratch[MODBUS_MAX_DATA_LENGTH];
+    static modbus_uint8_t s_write_scratch[MODBUS_MAX_DATA_LENGTH];
     struct modbus_write_plan plan;
-    int result;
+    int16_t result;
 
     result = check_write_range(&plan, start_addr, num_regs, data);
     if (result == 0)
@@ -1204,14 +1230,14 @@ static int handle_modbus_multi_write(uint16_t start_addr,
 `;
 
 const ACCESS_SCALAR_H = String.raw`@BASE@ get_@NAME@(void);
-int set_@NAME@(@BASE@ value);
+int16_t set_@NAME@(@BASE@ value);
 @MASK_DECL@
 @BASE@ get_@NAME@_min(void);
 @BASE@ get_@NAME@_max(void);
 @BASE@ get_@NAME@_default(void);
 `;
 
-const ACCESS_MASK_H = String.raw`int set_@NAME@_masked(@BASE@ mask, @BASE@ value);`;
+const ACCESS_MASK_H = String.raw`int16_t set_@NAME@_masked(@BASE@ mask, @BASE@ value);`;
 
 const ACCESS_SCALAR_C = String.raw`@BASE@ get_@NAME@(void)
 {
@@ -1232,17 +1258,15 @@ const ACCESS_SCALAR_C = String.raw`@BASE@ get_@NAME@(void)
 
 `;
 
-const ACCESS_SCALAR_SET = String.raw`int set_@NAME@(@BASE@ value)
+const ACCESS_SCALAR_SET = String.raw`int16_t set_@NAME@(@BASE@ value)
 {
     return @SET@(MODBUS_IDX_@NAME@, value);
 }
 `;
 
-const ACCESS_SCALAR_SET_NOTIFY = String.raw`int set_@NAME@(@BASE@ value)
+const ACCESS_SCALAR_SET_NOTIFY = String.raw`int16_t set_@NAME@(@BASE@ value)
 {
-    int result;
-
-    result = @SET@(MODBUS_IDX_@NAME@, value);
+    const int16_t result = @SET@(MODBUS_IDX_@NAME@, value);
     if (result != 0)
     {
         modbus_reg_update_notify_internal_set(MODBUS_IDX_@NAME@);
@@ -1251,7 +1275,7 @@ const ACCESS_SCALAR_SET_NOTIFY = String.raw`int set_@NAME@(@BASE@ value)
 }
 `;
 
-const ACCESS_MASK_C = String.raw`int set_@NAME@_masked(@BASE@ mask, @BASE@ value)
+const ACCESS_MASK_C = String.raw`int16_t set_@NAME@_masked(@BASE@ mask, @BASE@ value)
 {
     @BASE@ current = get_@NAME@();
     current &= (@BASE@)(~mask);
@@ -1260,29 +1284,24 @@ const ACCESS_MASK_C = String.raw`int set_@NAME@_masked(@BASE@ mask, @BASE@ value
 }
 `;
 
-const ACCESS_SCALAR_CORE = String.raw`static int @SET@(uint16_t table_index, @BASE@ value)
+const ACCESS_SCALAR_CORE = String.raw`static int16_t @SET@(uint16_t table_index, @BASE@ value)
 {
-    const reg_table_entry_t *entry;
-    @BASE@ min_value;
-    @BASE@ max_value;
-    @BASE@ current;
-    int result;
+    const reg_table_entry_t *entry = &g_reg_table_slave[table_index];
+    const @BASE@ min_value = g_mb_min_@POOL@[entry->value_index];
+    const @BASE@ max_value = g_mb_max_@POOL@[entry->value_index];
+    const @BASE@ current = g_mb_ram_@POOL@[entry->value_index];
+    int16_t result;
 
-    entry = &g_reg_table_slave[table_index];
-    min_value = g_mb_min_@POOL@[entry->value_index];
-    max_value = g_mb_max_@POOL@[entry->value_index];
-    current = g_mb_ram_@POOL@[entry->value_index];
-
-    if ((value < min_value) || (value > max_value))
+    if (@INVALID@)
     {
         result = 0;
     }
     else
     {
-        if (value != current)
+        if (@CHANGED@)
         {
             g_mb_ram_@POOL@[entry->value_index] = value;
-            write_nvm_if_used(entry->nvm_offset);
+@persist_scalar@
         }
         result = 1;
     }
@@ -1291,7 +1310,7 @@ const ACCESS_SCALAR_CORE = String.raw`static int @SET@(uint16_t table_index, @BA
 `;
 
 const ACCESS_ARRAY_H = String.raw`@BASE@ get_@NAME@(uint16_t index);
-int set_@NAME@(uint16_t index, @BASE@ value);
+int16_t set_@NAME@(uint16_t index, @BASE@ value);
 @BASE@ get_@NAME@_min(void);
 @BASE@ get_@NAME@_max(void);
 @BASE@ get_@NAME@_default(uint16_t index);
@@ -1307,24 +1326,19 @@ const ACCESS_ARRAY_C = String.raw`@BASE@ get_@NAME@(uint16_t index)
     }
     return result;
 }
-int set_@NAME@(uint16_t index, @BASE@ value)
+int16_t set_@NAME@(uint16_t index, @BASE@ value)
 {
-@BOUNDS@    int result = 0;
+@BOUNDS@    int16_t result = 0;
 
     if (@VALID@)
     {
         @BASE@ * const ram = &g_mb_ram_@POOL@[@SLOT@];
         const @BASE@ current = ram[index];
 
-        if (value != current)
+        if (@CHANGED@)
         {
             ram[index] = value;
-            if (g_reg_table_slave[MODBUS_IDX_@NAME@].nvm_offset != NVM_OFFSET_UNUSED)
-            {
-                const uint16_t nvm_offset = (uint16_t)(g_reg_table_slave[MODBUS_IDX_@NAME@].nvm_offset +
-                                                        (uint16_t)(index * sizeof(@BASE@)));
-                write_nvm_if_used(nvm_offset);
-            }
+@persist_array@
         }
 @NOTIFY@        result = 1;
     }
@@ -1332,11 +1346,11 @@ int set_@NAME@(uint16_t index, @BASE@ value)
 }
 @BASE@ get_@NAME@_min(void)
 {
-    return g_mb_min_@POOL@[@SLOT@];
+    return g_mb_min_@POOL@[@PARAM@];
 }
 @BASE@ get_@NAME@_max(void)
 {
-    return g_mb_max_@POOL@[@SLOT@];
+    return g_mb_max_@POOL@[@PARAM@];
 }
 @BASE@ get_@NAME@_default(uint16_t index)
 {
@@ -1344,7 +1358,7 @@ int set_@NAME@(uint16_t index, @BASE@ value)
 
     if (index < @COUNT@U)
     {
-        result = g_mb_default_@POOL@[@SLOT@ + index];
+        result = g_mb_default_@POOL@[@PARAM@];
     }
     return result;
 }
@@ -1352,41 +1366,47 @@ int set_@NAME@(uint16_t index, @BASE@ value)
 
 const ACCESS_STRING_H = String.raw`#define MODBUS_@NAME@_MAX_LENGTH  (@COUNT@U)
 #define MODBUS_@NAME@_BUFFER_SIZE (MODBUS_@NAME@_MAX_LENGTH + 1U)
-int get_@NAME@_copy(char *dst, uint16_t dst_size);
-int set_@NAME@(const char *value);
+int16_t get_@NAME@_copy(char *dst, uint16_t dst_size);
+int16_t set_@NAME@(const char *value);
 `;
 
-const ACCESS_STRING_C = String.raw`int get_@NAME@_copy(char *dst, uint16_t dst_size)
+const ACCESS_STRING_C = String.raw`int16_t get_@NAME@_copy(char *dst, uint16_t dst_size)
 {
     const char *src = &g_mb_ram_@POOL@[@SLOT@];
     const uint16_t len = modbus_string_field_length(src, @COUNT@U);
-    int result = 0;
+    int16_t result = 0;
 
     if ((dst != (void *)0) && (dst_size > len))
     {
-        (void)memcpy(dst, src, len);
+        if (len > 0U)
+        {
+            (void)memmove(dst, src, len);
+        }
         dst[len] = '\0';
         result = 1;
     }
     return result;
 }
 
-int set_@NAME@(const char *value)
+int16_t set_@NAME@(const char *value)
 {
     char temp[@COUNT@];
     char * const ram = &g_mb_ram_@POOL@[@SLOT@];
-    const uint16_t len = string_length_limited(value, @COUNT_PLUS_ONE@U);
-    int result = 0;
+    const uint16_t len = slave_string_length_limited(value, @COUNT_PLUS_ONE@U);
+    int16_t result = 0;
 
-    if (is_valid_string_value(value, @COUNT@U) != 0)
+    if (slave_is_valid_string_value(value, @COUNT@U) != 0)
     {
         (void)memset(temp, 0, sizeof(temp));
-        (void)memcpy(temp, value, len);
-
-        if (is_same_string_field(ram, temp, sizeof(temp)) == 0)
+        if (len > 0U)
         {
-            (void)memcpy(ram, temp, sizeof(temp));
-            write_nvm_if_used(g_reg_table_slave[MODBUS_IDX_@NAME@].nvm_offset);
+            (void)memmove(temp, value, len);
+        }
+
+        if (is_same_string_field(ram, temp, (uint16_t)sizeof(temp)) == 0)
+        {
+            (void)memmove(ram, temp, sizeof(temp));
+@persist_string@
         }
 @NOTIFY@        result = 1;
     }

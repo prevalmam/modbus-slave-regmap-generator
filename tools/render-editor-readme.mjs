@@ -7,6 +7,14 @@ const repository = "https://github.com/prevalmam/modbus-slave-regmap-generator";
 
 export async function renderEditorReadme() {
   const source = await readFile(new URL("README.md", root), "utf8");
+  const policy = JSON.parse(await readFile(new URL("quality/library_rule.json", root), "utf8"));
+  const libraryTable = Object.entries(policy.allow).map(([fn, rule]) =>
+    "| `" + fn + "` | " + rule.purpose + " | " + rule.condition + " |");
+  const section = source.replace(/\r/g, "").split("### 11.5 標準ライブラリの許可リスト");
+  if (section.length !== 2 || section[1].split("\n### ")[0].trim().split("\n").filter(line =>
+      line.startsWith("|")).slice(2).join("\n") !== libraryTable.join("\n")) {
+    throw Error("LIB-001: README.md and quality/library_rule.json disagree");
+  }
   const markdown = new MarkdownIt({html: true});
   markdown.renderer.rules.html_block = (tokens, index) => markdown.utils.escapeHtml(tokens[index].content);
   // Preserve Markdown's explicit heading anchor without passing other raw HTML to the editor.
@@ -47,6 +55,38 @@ export async function renderEditorReadme() {
     const svg = (await readFile(url, "utf8")).replace(/\r\n?/g, "\n");
     image.attrSet("src", "data:image/svg+xml;base64," + Buffer.from(svg, "utf8").toString("base64"));
   }));
+
+  const policyColumns = ["identifier", "category", "category", "text"];
+  const firstPolicy = "11.1 MISRA C:2012";
+  const policyTables = new Map([
+    ["11.5 標準ライブラリの許可リスト", ["identifier", "text", "text"]],
+    ["凡例", ["text", "category", "text"]],
+    [firstPolicy, policyColumns],
+    ["11.2 BARR-C:2018", policyColumns],
+    ["11.3 独自規約", policyColumns],
+    ["11.4 生成器固有の整合性検査", policyColumns]
+  ]);
+  let heading;
+  let columns;
+  let column = 0;
+  for (const [index, token] of tokens.entries()) {
+    if (token.type === "heading_open") {
+      heading = tokens[index + 1].content;
+      columns = policyTables.get(heading);
+    }
+    if (!columns) continue;
+    if (token.type === "table_open") {
+      token.attrSet("data-table-type", "record");
+      if (heading === firstPolicy) token.attrSet("class", "after-legend");
+    }
+    if (token.type === "tr_open") column = 0;
+    if (token.type === "tr_close" && column !== columns.length) throw Error(`Expected ${columns.length} policy table columns`);
+    if (token.type === "th_open") token.attrSet("scope", "col");
+    if (token.type === "th_open" || token.type === "td_open") {
+      token.attrSet("data-column-type", columns[column++]);
+    }
+    if (token.type === "table_close") columns = undefined;
+  }
 
   const chapters = [];
   for (const [index, token] of tokens.entries()) {

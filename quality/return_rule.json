@@ -1,0 +1,11 @@
+{
+  "id": "RETURN-001",
+  "engine": "clang",
+  "check": "discarded-result",
+  "severity": "error",
+  "allow_void_cast": {
+    "memmove": "戻り値はコピー先のポインタで、呼び出し側が既に保持している。",
+    "memset": "戻り値は設定先のポインタで、呼び出し側が既に保持している。",
+    "modbus_append_crc": "CRC追加後のフレーム長を呼び出し側で確定できる場合に限る。"
+  }
+}

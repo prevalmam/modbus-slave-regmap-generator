@@ -34,22 +34,45 @@ function body(source, name) {
   return source.slice(match.index + match[0].length, end - 1);
 }
 function expressions(c) {
-  return c.replace(/\((?:const )?(?:void|reg_table_entry_t|uint8_t|uint16_t)\s*\*\)0/g, "null")
+  return c.replace(/\((?:const )?(?:void|reg_table_entry_t|modbus_uint8_t|uint16_t)\s*\*\)0/g, "null")
     .replace(/&g_reg_table_slave\[/g, "g_reg_table_slave[")
-    .replace(/->/g, ".").replace(/\((?:uint(?:8|16|32)_t|int)\)/g, "")
+    .replace(/->/g, ".").replace(/\((?:(?:modbus_uint8_t|uint16_t|uint32_t)|int16_t)\)/g, "")
     .replace(/\(void\)/g, "").replace(/\b(0x[\da-f]+|\d+)(?:UL|U)\b/gi, "$1");
 }
 function declarations(c) {
-  return c.replace(/\b(?:const )?(?:uint(?:8|16|32)_t|reg_table_entry_t|modbus_\w+_t|int|void)\s*\*?\s*(\w+)(\s*=\s*[^;]+)?;/g, "let $1$2;");
+  return c.replace(/\b(?:const )?(?:(?:modbus_uint8_t|uint16_t|uint32_t)|reg_table_entry_t|modbus_\w+_t|int16_t|void)\s*\*?\s*(\w+)(\s*=\s*[^;]+)?;/g, "let $1$2;");
 }
 
 function scalarSetter(source, suffix, size) {
   const code = body(source, "reg_slave_set_" + suffix)
     .replace("&value, sizeof(value)", "encode(value), sizeof(value)")
     .replaceAll("sizeof(value)", String(size))
-    .replace(/float (\w+);/g, "let $1;");
+    .replace(/const modbus_float32_t (\w+) =/g, "const $1 =");
   return declarations(expressions(code));
 }
+
+test("map, count and string validation stay internal in all four profiles", () => {
+  for (const communication of [false, true]) {
+    for (const persistent of [false, true]) {
+      const p = fixture();
+      p.registers = [core.draftRow({name: "field", address: communication ? 0 : "-",
+        access: communication ? "RW" : "-", nvmOffset: persistent ? 0 : "-"})];
+      const {files} = generate(p);
+      const source = files["modbus_slave.c"];
+      for (const [file, text] of Object.entries(files)) {
+        if (file.endsWith(".h")) assert.doesNotMatch(text, /\bg_reg_table_slave(?:_size)?\b|modbus_string_field_is_valid/);
+      }
+      assert.doesNotMatch(source, /g_reg_table_slave_size/);
+      assert.match(source, /^static const reg_table_entry_t g_reg_table_slave\[MODBUS_REG_TABLE_COUNT\] = \{$/m);
+      assert.match(source, /i < MODBUS_REG_TABLE_COUNT/);
+      if (communication || persistent) {
+        assert.match(source, /^static int16_t modbus_string_field_is_valid\(/m);
+      } else {
+        assert.doesNotMatch(source, /modbus_string_field_is_valid/);
+      }
+    }
+  }
+});
 
 test("bitset defaults use the matching typed pool and slot", () => {
   const source = generate(core.sampleProject()).files["modbus_slave.c"];
@@ -94,6 +117,34 @@ test("numeric-only access copies the exact scalar width and marks NVM only for a
   }
 });
 
+test("direct float writes reject non-finite inputs and preserve zero sign on unchanged writes", () => {
+  const p = fixture();
+  p.registers = [core.draftRow({address: "-", access: "-", name: "real", type: "float",
+    min: -2.5, max: 3.25, default: 0, nvmOffset: 8, updateNotify: true})];
+  const source = generate(p).files["modbus_slave.c"];
+  const ram = new Float32Array([-0]), events = [];
+  const ctx = vm.createContext({
+    MODBUS_IDX_real: 0, g_reg_table_slave: [{value_index: 0, nvm_offset: 8}],
+    g_mb_ram_float: ram, g_mb_min_float: [-2.5], g_mb_max_float: [3.25],
+    write_nvm_if_used: offset => events.push(offset),
+    modbus_reg_update_notify_internal_set: index => events.push("notify " + index)
+  });
+  ctx.reg_slave_set_float = vm.runInContext("(function(table_index, value) {" + scalarSetter(source, "float", 4) + "})", ctx);
+  const set = vm.runInContext("(function(value) {" + declarations(body(source, "set_real")) + "})", ctx);
+  for (const v of [NaN, Infinity, -Infinity, -3, 4]) assert.equal(set(v), 0, String(v));
+  assert.equal(ram[0], -0);
+  assert.deepEqual(events, []);
+  for (const v of [0, -0]) assert.equal(set(v), 1);
+  assert.equal(ram[0], -0);
+  assert.deepEqual(events.splice(0), ["notify 0", "notify 0"]);
+  for (const v of [-2.5, 3.25]) {
+    assert.equal(set(v), 1);
+    assert.equal(set(v), 1);
+    assert.equal(ram[0], v);
+    assert.deepEqual(events.splice(0), [8, "notify 0", "notify 0"]);
+  }
+});
+
 // Execute emitted selection, transaction and persistence loops. Byte buffers,
 // value decoding and NVM value validation are mocked.
 // Target C89 syntax and static analysis are checked separately.
@@ -110,7 +161,7 @@ function runtime(p = fixture()) {
     {get(target, key) { if (key === "modbus_addr") lookupStats.visits++; return target[key]; }}));
   const notifications = [];
   const context = vm.createContext({
-    g_reg_table_slave: table, g_reg_table_slave_size: table.length,
+    g_reg_table_slave: table, MODBUS_REG_TABLE_COUNT: table.length,
     ACCESS_READ: 0, ACCESS_WRITE: 1, ACCESS_READWRITE: 2, ACCESS_INTERNAL: 3,
     REG_TYPE_RESERVED: 99, MB_FALSE: 0, MODBUS_MAX_DATA_LENGTH: 246, MODBUS_REG_SIZE_BYTES: 2,
     MODBUS_EXC_ILLEGAL_DATA_VALUE: 3, MODBUS_EXC_ILLEGAL_DATA_ADDRESS: 2, MODBUS_WRITE_DEVICE_FAILURE: 4,
@@ -128,9 +179,9 @@ function runtime(p = fixture()) {
       if (value < read16(entry.min_value) || value > read16(entry.max_value)) return -1;
       after.set(bytes(value)); return 0;
     },
-    memcpy: (dst, src, size) => {dst.set(src.subarray(0, size)); return dst;},
+    memmove: (dst, src, size) => {dst.set(src.subarray(0, size)); return dst;},
     memset: (dst, value, size) => dst.fill(value, 0, size),
-    memcmp: (a, b, size) => a.slice(0, size).some((v, i) => v !== b[i]) ? 1 : 0,
+    REG_TYPE_STRING: 6,
     nvm_entry_is_valid: entry => entry.nvm_offset !== 256 ? 1 : 0,
     nvm_data_is_valid: (entry, data) => read16(data) >= read16(entry.min_value) && read16(data) <= read16(entry.max_value) ? 1 : 0
   });
@@ -178,11 +229,16 @@ function runtime(p = fixture()) {
   for (const [, name, values] of body(nvm, "modbus_reg_reset_defaults").matchAll(resetArrays)) {
     context[name] = values.split(",").map(value => value.trim()).filter(Boolean).map(name => context[name]);
   }
-  vm.runInContext("var s_nvm_dirty=0;", context);
-  for (const [name, args] of [["nvm_storage_is_ready", ""], ["modbus_reg_nvm_mark_dirty", ""], ["modbus_reg_load_defaults", ""],
-    ["modbus_reg_reset_defaults", "group"],
-    ["modbus_reg_nvm_capture_if_changed", "dst,capacity"],
-    ["nvm_restore_entry", "i,src"], ["modbus_reg_nvm_restore", "src,size"]]) {
+  const operations = [["modbus_reg_load_defaults", ""], ["modbus_reg_reset_defaults", "group"]];
+  if (entries.some(entry => entry.nvmOffset !== "-")) {
+    vm.runInContext("var s_nvm_dirty=0;", context);
+    operations.push(["nvm_storage_is_ready", ""], ["modbus_reg_nvm_mark_dirty", ""],
+      ["modbus_reg_nvm_capture_if_changed", "dst,capacity"],
+      ["nvm_restore_entry", "i,src"], ["modbus_reg_nvm_restore", "src,size"]);
+  } else {
+    assert.doesNotMatch(nvm, /nvm_storage_is_ready|modbus_reg_nvm_\w+\s*\(|nvm_restore_entry|s_nvm_dirty/);
+  }
+  for (const [name, args] of operations) {
     let c = body(nvm, name).replace(resetArrays, "").replaceAll("&g_reg_table_slave[i]", "g_reg_table_slave[i]")
       .replace("&dst[entry->nvm_offset]", "dst.subarray(entry->nvm_offset)")
       .replace("&src[entry->nvm_offset]", "src.subarray(entry->nvm_offset)")
@@ -210,7 +266,7 @@ test("addressless RAM and saved fields roundtrip with schema 7 and retain named 
   assert.equal(doc.registers[0].access, "-");
   assert.deepEqual(generate(core.decodeProject(doc).project).doc, doc);
   assert.match(files["modbus_reg_access_slave.h"], /uint16_t get_private_saved\(void\);/);
-  assert.match(files["modbus_reg_access_slave.h"], /int set_private_saved\(uint16_t value\);/);
+  assert.match(files["modbus_reg_access_slave.h"], /int16_t set_private_saved\(uint16_t value\);/);
   assert.match(files["modbus_reg_map_slave_internal.h"], /ACCESS_READWRITE,\s+ACCESS_INTERNAL/);
   assert.equal((files["modbus_slave.c"].split("/* --- Update notifications --- */")[0].match(/ACCESS_INTERNAL/g) || []).length, 2);
   assert.match(files["modbus_slave.c"], /MODBUS_IDX_private_saved/);
@@ -257,9 +313,9 @@ test("internal entries never join single or range reads, including a real addres
   assert.equal(c.find_entry_at_address(0)[0].name, "public_first");
   assert.equal(c.find_entry_at_address(2)[0], null);
   const p = fixture(); p.registers = p.registers.filter(row => row.address === "-");
-  const internal = runtime(p).context;
-  assert.equal(internal.select_read(0, 1), -1);
-  assert.equal(internal.find_entry_at_address(0)[0], null);
+  const {files} = generate(p);
+  assert.ok(!("modbus_parser.h" in files));
+  assert.doesNotMatch(files["modbus_slave.c"], /find_read_entry_at_address|find_entry_at_address|modbus_parse_and_reply/);
 });
 
 test("single and multi writes reach only public RAM; an invalid range commits nothing", () => {
@@ -272,7 +328,9 @@ test("single and multi writes reach only public RAM; an invalid range commits no
   assert.equal(read16(table[1].ram_ptr), 12); assert.equal(read16(table[3].ram_ptr), 13);
   assert.equal(read16(table[0].ram_ptr), 123); assert.equal(read16(table[2].ram_ptr), 456);
   const p = fixture(); p.registers = p.registers.filter(row => row.address === "-");
-  assert.equal(runtime(p).context.handle_modbus_multi_write(0, 1, Uint8Array.of(0, 9)), 2);
+  const {files} = generate(p);
+  assert.doesNotMatch(files["modbus_slave.c"], /handle_modbus_multi_write|modbus_parse_and_reply/);
+  assert.match(files["modbus_reg_access_slave.h"], /set_private_saved\(/);
 });
 
 test("internal setters keep range checks, RAM/NVM policy and internal-only notification", () => {
@@ -523,5 +581,19 @@ test("reset sentinel and unknown groups leave registers and pending saves unchan
       assert.deepEqual(table.map(entry => Array.from(entry.ram_ptr)), before);
       assert.equal(c.s_nvm_dirty, dirty);
     }
+  }
+});
+
+test("internal RAM-only maps omit unused aliases and both communication headers", () => {
+  for (const type of ["uint16_t", "uint32_t", "float", "string"]) {
+    const p = fixture();
+    p.registers = [core.draftRow({address: "-", access: "-", name: "PrivateValue", type,
+      length: type === "string" ? 4 : 1, nvmOffset: "-"})];
+    const {files} = generate(p);
+    const header = files["modbus_reg_map_slave.h"];
+    assert.equal(header.includes("typedef unsigned char modbus_uint8_t;"), type === "string");
+    assert.equal(header.includes("typedef float modbus_float32_t;"), type === "float");
+    assert.ok(!("modbus_reg_busy_slave.h" in files));
+    assert.ok(!("modbus_reg_write_guard_slave.h" in files));
   }
 });

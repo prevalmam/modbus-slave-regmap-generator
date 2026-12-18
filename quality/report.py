@@ -6,7 +6,7 @@ from pathlib import Path
 from cases import HERE
 from evaluate import evaluate, EXIT
 
-LABEL = {"PASS":"合格", "REVIEW":"要確認", "FAIL":"不合格", "INCOMPLETE":"未完",
+LABEL = {"NOT_APPLICABLE":"対象なし", "NOT_RUN":"未実施", "CHECKED":"実施", "PASS":"合格", "REVIEW":"要確認", "FAIL":"不合格", "INCOMPLETE":"未完",
          "ACCEPTED":"許容", "INFO":"情報"}
 
 

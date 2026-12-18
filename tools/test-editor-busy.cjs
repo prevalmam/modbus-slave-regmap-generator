@@ -30,8 +30,10 @@ function dispatch(f = files()) {
 }
 
 test("busy flags emit required MB_BOOL callbacks without stored state, old accessors or defaults", () => {
-  const f = files(), h = f["modbus_reg_write_guard_slave.h"], c = f["modbus_slave.c"].split("/* --- Write guards --- */")[1].split("/* --- Register access --- */")[0];
-  assert.match(h, /typedef uint8_t MB_BOOL;/);
+  const f = files(), h = f["modbus_reg_busy_slave.h"], c = f["modbus_slave.c"].split("/* --- Write guards --- */")[1].split("/* --- Register access --- */")[0];
+  assert.match(h, /typedef modbus_uint8_t MB_BOOL;/);
+  assert.doesNotMatch(h, /struct|modbus_reg_write_guard_slave|modbus_user_group_validate|modbus_user_write_check/);
+  assert.doesNotMatch(f["modbus_reg_write_guard_slave.h"], /modbus_user_is_busy|modbus_reg_busy_slave/);
   assert.equal((c.match(/\breturn\b/g) || []).length, 1);
   assert.match(c, /return result;/);
   for (const name of ["first", "second"]) {
@@ -58,7 +60,7 @@ test("no busy flags emit no callbacks or hidden default state", () => {
   const f = files(p), d = dispatch(f);
   assert.equal(d.check(0), 0); assert.equal(d.check(1), 0);
   assert.deepEqual(d.calls, []);
-  assert.doesNotMatch(f["modbus_reg_write_guard_slave.h"], /modbus_user_is_busy_/);
+  assert.doesNotMatch(f["modbus_reg_busy_slave.h"], /modbus_user_is_busy_/);
   assert.doesNotMatch(f["modbus_slave.c"].split("/* --- Write guards --- */")[1].split("/* --- Register access --- */")[0], /modbus_user_is_busy_|static|busy_reject/);
 });
 
@@ -88,7 +90,7 @@ test("all requested entries are preflighted before validation and RAM applicatio
   const prep = functionBody(f["modbus_slave.c"], "prepare_write_values").body;
   assert.doesNotMatch(prep, /snapshot_/);
   assert.match(prep, /decode_entry_after_value\([^]*run_user_write_check\(/);
-  assert.doesNotMatch(prep, /memcpy\(ram,/);
+  assert.doesNotMatch(prep, /memmove\(ram,/);
   assert.match(f["modbus_parser.h"], /MODBUS_EXCEPTION_SLAVE_DEVICE_BUSY\s+\(0x06U\)/);
   assert.match(f["modbus_slave.c"], /status = handle_modbus_multi_write\(start_addr, 1U, data\);/);
 });

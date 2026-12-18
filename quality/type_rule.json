@@ -1,0 +1,7 @@
+{
+  "id": "TYPE-001",
+  "engine": "clang",
+  "check": "FieldDecl.isBitfield",
+  "severity": "error",
+  "allow_deviation": false
+}

@@ -1,0 +1,16 @@
+{
+  "GEN-002": {
+    "id": "GEN-002",
+    "engine": "python",
+    "check": "register-array-bounds",
+    "severity": "error",
+    "allow_deviation": false
+  },
+  "GEN-003": {
+    "id": "GEN-003",
+    "engine": "python",
+    "check": "write-check-count",
+    "severity": "error",
+    "allow_deviation": false
+  }
+}

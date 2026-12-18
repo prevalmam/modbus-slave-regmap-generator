@@ -13,12 +13,25 @@ function generate() {
   return core.generateModbusFiles(result.validated);
 }
 
+test("private string helpers avoid shared names in other translation units", () => {
+  const files = generate();
+  const source = files["modbus_slave.c"];
+  assert.doesNotMatch(source, /\b(?:string_length_limited|is_valid_string_value)\b/);
+  for (const name of ["slave_string_length_limited", "slave_is_valid_string_value"]) {
+    assert.match(source, new RegExp("^static (?:uint16_t|int16_t) " + name + "\\(", "m"));
+    assert.ok(source.split(name + "(").length >= 3, name);
+    for (const [file, content] of Object.entries(files)) {
+      if (file.endsWith(".h")) assert.ok(!content.includes(name), file);
+    }
+  }
+});
+
 test("emitted register helpers have one return at the end", () => {
   const files = generate();
   for (const [file, names] of Object.entries({
     access: ["get_ChannelOffsets", "get_ChannelOffsets_default", "set_ChannelOffsets",
       "reg_slave_set_uint16", "reg_slave_set_uint32", "reg_slave_set_float",
-      "set_OperationRequest", "string_length_limited", "is_valid_string_value",
+      "set_OperationRequest", "slave_string_length_limited", "slave_is_valid_string_value",
       "is_same_string_field", "get_DeviceName_copy", "set_DeviceName"],
     map: ["modbus_string_field_length", "modbus_string_field_is_valid"],
     enums: ["modbus_from_reg_operation_request", "modbus_to_reg_operation_request",
@@ -49,13 +62,18 @@ test("array writes preserve bounds, change-only NVM writes and successful-write 
     modbus_reg_update_notify_internal_set(id) { events.push("notify " + id); }
   });
   // Run the emitted control flow with the C storage bindings supplied above.
-  const js = body.replace(/^ +(?:const float (?:min|max)|float \* const ram) = .*;$/gm, "")
-    .replace(/\b(?:const )?(?:int|float|uint16_t) /g, "let ").replaceAll("sizeof(float)", "4")
+  const js = body.replace(/^ +(?:const modbus_float32_t (?:min|max)|modbus_float32_t \* const ram) = .*;$/gm, "")
+    .replace(/\b(?:const )?(?:int16_t|modbus_float32_t|uint16_t) /g, "let ").replaceAll("sizeof(modbus_float32_t)", "4")
     .replaceAll("(uint16_t)", "").replace(/(\d+)U\b/g, "$1");
   const set = vm.runInContext("(function(index, value) {" + js + "})", context);
-  for (const [i, v] of [[4, 1], [65535, 2], [0, -11], [3, 11]]) assert.equal(set(i, v), 0);
+  for (const [i, v] of [[4, 1], [65535, 2], [0, -11], [3, 11], [1, NaN], [1, Infinity], [1, -Infinity]]) {
+    assert.equal(set(i, v), 0, String(v));
+  }
   assert.deepEqual(ram, [0, 0, 0, 0]);
   assert.deepEqual(events, []);
+  for (const v of [-0, 0]) assert.equal(set(1, v), 1);
+  assert.equal(ram[1], 0);
+  assert.deepEqual(events.splice(0), ["notify 0", "notify 0"]);
   assert.equal(set(3, 10), 1);
   assert.equal(set(3, 10), 1);
   assert.deepEqual(events.splice(0), [140, "notify 0", "notify 0"]);
@@ -78,7 +96,7 @@ test("failed enum conversion skips the write and only a successful write notifie
     reg_slave_set_uint16(id, raw) { calls.push(["write", id, raw]); return raw === 11 ? 1 : 0; },
     modbus_reg_update_notify_internal_set(id) { calls.push(["notify", id]); }
   });
-  const js = body.replace("uint16_t raw;", "let raw = {};").replace("int result", "let result")
+  const js = body.replace("uint16_t raw;", "let raw = {};").replace("int16_t result", "let result")
     .replace("&raw", "raw").replace("OperationRequest, raw)", "OperationRequest, raw.value)");
   const set = vm.runInContext("(function(value) {" + js + "})", context);
   assert.equal(set(-1), 0);
@@ -93,11 +111,11 @@ test("C strings stop at NUL, fixed fields require zero padding and allow full wi
   const files = generate();
   function validator(file, name, args) {
     const {body} = functionBody(files["modbus_slave.c"], name);
-    const js = body.replace(/\(void \*\)0/g, "null").replace(/\(unsigned char\)/g, "")
-      .replace(/\b(?:uint16_t|unsigned char|int) /g, "let ").replace(/([0-9A-F])U\b/g, "$1");
+    const js = body.replace(/\(void \*\)0/g, "null").replace(/\(modbus_uint8_t\)/g, "")
+      .replace(/\b(?:uint16_t|modbus_uint8_t|int16_t) /g, "let ").replace(/([0-9A-F])U\b/g, "$1");
     return vm.runInNewContext("(function(" + args + ") {" + js + "})");
   }
-  const string = validator("access", "is_valid_string_value", "value,max_chars");
+  const string = validator("access", "slave_is_valid_string_value", "value,max_chars");
   const field = validator("map", "modbus_string_field_is_valid", "data,field_size");
   for (const validate of [string, field]) {
     assert.equal(validate(null, 3), 0);
@@ -113,29 +131,103 @@ test("C strings stop at NUL, fixed fields require zero padding and allow full wi
   assert.equal(string([65, 66, 67], 2), 0);
 });
 
-test("string setters compare the full fixed field, including bytes after NUL", () => {
-  const access = generate()["modbus_slave.c"].split("/* --- Register access --- */")[1].split("/* --- Nonvolatile storage --- */")[0];
-  const setter = functionBody(access, "set_DeviceName").body;
-  assert.match(setter, /if \(is_same_string_field\(ram, temp, sizeof\(temp\)\) == 0\)/);
-  assert.doesNotMatch(access, /\bmemcmp\s*\(/);
-  const {body} = functionBody(access, "is_same_string_field");
-  const js = body.replace(/\b(?:size_t|int) /g, "let ").replace(/0U\b/g, "0");
-  const same = vm.runInNewContext("(function(lhs, rhs, field_size) {" + js + "})");
-  for (const width of [10, 12, 16]) {
+test("empty strings retain NUL, zero padding, change-only NVM and notification semantics", () => {
+  const source = generate()["modbus_slave.c"];
+  const ram = Buffer.alloc(12, 65), events = [];
+  const context = vm.createContext({
+    ram, Buffer, is_same_string_field: comparison("is_same_string_field"),
+    MODBUS_IDX_DeviceName: 0, g_reg_table_slave: [{nvm_offset: 32}],
+    write_nvm_if_used(offset) { events.push(["write", offset]); },
+    modbus_reg_update_notify_internal_set(id) { events.push(["notify", id]); },
+    memset(dst, value, size) { dst.fill(value, 0, size); },
+    memmove(dst, src, size) {
+      assert.ok(size > 0);
+      events.push(["copy", size]);
+      src.copy(dst, 0, 0, size);
+    }
+  });
+  function emitted(name, args) {
+    const {body} = functionBody(source, name);
+    const js = body.replace(/const char \*src = .*;/, "const src = ram;")
+      .replace(/char \* const ram = .*;/, "").replace(/char temp\[(\d+)\];/, "const temp = Buffer.alloc($1, 255);")
+      .replaceAll("(void *)0", "null").replaceAll("'\\0'", "0").replaceAll("sizeof(temp)", "temp.length")
+      .replace(/\((?:uint16_t|modbus_uint8_t|void)\)/g, "")
+      .replace(/\b(?:const )?(?:int16_t|uint16_t|modbus_uint8_t) /g, "let ").replace(/([0-9A-F])U\b/g, "$1");
+    return vm.runInContext("(function(" + args + ") {" + js + "})", context);
+  }
+  context.slave_string_length_limited = emitted("slave_string_length_limited", "value,max_size");
+  context.slave_is_valid_string_value = emitted("slave_is_valid_string_value", "value,max_chars");
+  context.modbus_string_field_length = emitted("modbus_string_field_length", "data,field_size");
+  const get = emitted("get_DeviceName_copy", "dst,dst_size");
+  const set = emitted("set_DeviceName", "value");
+  assert.equal(set(Buffer.from([0])), 1);
+  assert.deepEqual(ram, Buffer.alloc(12));
+  assert.deepEqual(events.splice(0), [["copy", 12], ["write", 32], ["notify", 0]]);
+  assert.equal(set(Buffer.from([0, 98])), 1);
+  assert.deepEqual(events.splice(0), [["notify", 0]]);
+  const dst = Buffer.alloc(3, 88);
+  assert.equal(get(dst, 0), 0);
+  assert.equal(dst[0], 88);
+  assert.equal(get(dst, 1), 1);
+  assert.deepEqual([...dst], [0, 88, 88]);
+  assert.deepEqual(events, []);
+  assert.equal(set(Buffer.from([65, 0])), 1);
+  assert.equal(get(dst, 2), 1);
+  assert.deepEqual([...dst], [65, 0, 88]);
+  assert.deepEqual(events, [["copy", 1], ["copy", 12], ["write", 32], ["notify", 0], ["copy", 1]]);
+});
+
+function comparison(name) {
+  const {writeBody} = require("./write-test-support.cjs");
+  const body = writeBody(generate()["modbus_slave.c"], name);
+  return vm.runInNewContext("(function(lhs, rhs, size) {" + body + "})");
+}
+
+test("the setter and write commit dispatch to the right comparison without memcmp", () => {
+  const c = generate()["modbus_slave.c"];
+  assert.doesNotMatch(c, /\bmemcmp\s*\(/);
+  assert.match(functionBody(c, "set_DeviceName").body,
+    /if \(is_same_string_field\(ram, temp, \(uint16_t\)sizeof\(temp\)\) == 0\)/);
+  const body = functionBody(c, "commit_write_values").body;
+  assert.match(body, /if \(entry->type == REG_TYPE_STRING\)\s*\{\s*same = is_same_string_field\(/);
+  assert.match(body, /else\s*\{\s*same = is_same_binary_field\(ram, after_value, entry->size\);/);
+  assert.match(body, /if \(same == 0\)\s*\{\s*\(void\)memmove\(ram, after_value, entry->size\);/);
+});
+
+test("validated fields stop at a matching NUL, first mismatch or field boundary", () => {
+  const same = comparison("is_same_string_field");
+  for (const width of [2, 10, 12, 16, 246]) {
     for (const length of [0, 1, width - 1, width]) {
       const field = Buffer.alloc(width);
       field.fill(65, 0, length);
-      const other = Buffer.from(field);
-      assert.equal(same(field, other, width), 1);
-      for (let i = 0; i < width; ++i) {
+      assert.equal(same(field, Buffer.from(field), width), 1);
+      for (let i = 0; i < Math.min(length + 1, width); ++i) {
+        const other = Buffer.from(field);
         other[i] = 88;
         assert.equal(same(field, other, width), 0);
         assert.equal(same(other, field, width), 0);
-        other[i] = field[i];
       }
       assert.equal(same(field, Buffer.concat([field, Buffer.from([88])]), width), 1);
     }
   }
+  const stop = {0: 65, 1: 0, get 2() { throw Error("read after NUL"); }};
+  assert.equal(same(stop, stop, 4), 1);
+  assert.equal(same(stop, [65, 66], 4), 0);
+});
+
+test("numeric comparison checks changes beyond zero bytes, including signed zero", () => {
+  const same = comparison("is_same_binary_field");
+  const zero = Buffer.alloc(246);
+  assert.equal(same(zero, zero, zero.length), 1);
+  for (let i = 0; i < zero.length; ++i) {
+    const changed = Buffer.from(zero);
+    changed[i] = 1;
+    assert.equal(same(zero, changed, zero.length), 0);
+    assert.equal(same(zero, changed, i), 1);
+  }
+  assert.equal(same([0,0,0,0], [0,0,0,128], 4), 0);
+  const first = {0: 0, get 1() { throw Error("read after mismatch"); }};
+  assert.equal(same(first, [1,0], 2), 0);
 });
 
 test("NVM and parser helpers have one exit, including implicit exit for the void parser", () => {

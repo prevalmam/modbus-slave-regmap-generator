@@ -1,4 +1,5 @@
 import {readFile, writeFile} from "node:fs/promises";
+import {checkDecisionCoverage} from "./check-decision-coverage.cjs";
 import {renderEditorReadme} from "./render-editor-readme.mjs";
 
 const [template, script, license, readme] = (await Promise.all([
@@ -7,6 +8,7 @@ const [template, script, license, readme] = (await Promise.all([
   readFile(new URL("../LICENSE", import.meta.url), "utf8"),
   renderEditorReadme()
 ])).map(text => text.replace(/\r\n?/g, "\n"));
+const nameRules = JSON.parse(await readFile(new URL("../quality/name_rules.json", import.meta.url), "utf8"));
 const marker = "/* @editor-script */";
 const parts = template.split(marker);
 if (parts.length !== 2 || /<\/script/i.test(script)) {
@@ -47,7 +49,10 @@ const fontMarker = "/* @editor-fonts */";
 if (template.split(fontMarker).length !== 2) {
   throw new Error("The editor template must contain one font slot.");
 }
-let html = parts.join(script.trimEnd())
+// Tests also rebuild from the script of an already self-contained editor.
+const bundled = script.trimEnd().replace('"@name-rules@"', () => JSON.stringify(JSON.stringify(nameRules)));
+if (/<\/script/i.test(bundled)) throw Error("Invalid identifier policy");
+let html = parts.join(bundled)
   .replace(fontMarker, () => fontAssets.map(font => font.css).join("\n"))
   .replace("<!doctype html>", "<!doctype html>\n" + banner);
 for (const {marker, license: text} of [{marker: "<!-- @license-text -->", license}, ...fontAssets]) {
@@ -62,5 +67,6 @@ if (template.split(readmeMarker).length !== 2) {
   throw new Error("The editor template must contain one README slot.");
 }
 html = html.replace(readmeMarker, () => readme);
+checkDecisionCoverage(html);
 await writeFile(output, savedDraft === undefined ? html :
   html.replace(draftSlot, (_, open, _empty, close) => open + savedDraft + close), "utf8");

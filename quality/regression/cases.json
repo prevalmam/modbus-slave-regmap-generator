@@ -1,9 +1,14 @@
 [
-  {"id":"mix-00000","reason":"対象0件のswitch、未使用の型と引数、部分初期化の未初期化警告"},
+  {"id":"mix-00000","reason":"対象0件のswitch、未使用の型と引数、部分初期化の未初期化警告、短絡評価のガード"},
   {"id":"single-float-array-off","reason":"数値配列の符号と不要な連番マクロ"},
   {"id":"single-string-named-off","reason":"文字列チェックがない場合の型"},
   {"id":"single-string-named-on","reason":"文字列チェックがある場合の型と宣言"},
   {"id":"unused-bits","reason":"ビット定義のヘッダーをどの翻訳単位も読まない"},
   {"id":"reject-RO-busyReject","reason":"読出専用へのBUSY指定を拒否"},
-  {"id":"sample","reason":"同梱の標準サンプル"}
+  {"id":"sample","reason":"同梱の標準サンプル"},
+  {"id":"mix-01000","reason":"BUSYだけを有効にしたときの公開マクロとフックの対応"},
+  {"id":"profile-A-2","reason":"通信・NVMなしでのレジスタ管理表の参照範囲"},
+  {"id":"profile-C-2","reason":"NVMだけを使う配列の公開関数と管理表の参照範囲"},
+  {"id":"array-multi","reason":"min・max・初期値を配列単位で共有するときの型別の添字"},
+  {"id":"array-100-2","reason":"単体に挟まれた2本の配列の管理領域"}
 ]
