@@ -1261,7 +1261,7 @@ void modbus_user_device_mode_updated(modbus_reg_update_source_t source)
 <p>これは値変化だけの通知ではなく、正常な更新操作の成立通知です。同値write／setでも通知します。保存要通知は保存対象の値変化を扱うため、更新コールバックとは目的が異なります。</p>
 <p>通知はparser／setterの呼出し元で同期実行します。時間のかかる処理は、上の例のようにフラグやキューへ渡して進められます。同じ項目のsetterをその通知内で再び呼ぶと再通知へ入るため、循環しない呼出し関係にします。通信設定変更や再起動は、物理送信の完了条件も利用側で管理します。</p>
 <h3>5.7 保存用スナップショットを回収する</h3>
-<p><code>modbus_reg_nvm_slave.h</code> と <code>modbus_slave.c</code>に以下を生成します。</p>
+<p>全体初期化と部分初期化のAPIは、保存対象の有無にかかわらず生成します。NVMオフセットを指定した項目が1件以上ある場合は、保存要通知・スナップショット回収・復元の各APIも生成します。宣言は<code>modbus_reg_nvm_slave.h</code>、実装は<code>modbus_slave.c</code>に出力します。</p>
 <table>
 <thead>
 <tr>
@@ -1276,7 +1276,7 @@ void modbus_user_device_mode_updated(modbus_reg_update_source_t source)
 </tr>
 <tr>
 <td><code>modbus_reg_reset_defaults(group)</code></td>
-<td>選択グループを初期化し、保存要通知を立てる</td>
+<td>選択グループを初期化する。保存対象がある構成では、初期化に成功すると保存要通知を立てる</td>
 </tr>
 <tr>
 <td><code>modbus_reg_nvm_mark_dirty()</code></td>
@@ -1638,8 +1638,9 @@ modbus_write_result_t modbus_user_group_validate_alarms(
 <p>グループごとに検証用のローカル変数を用意し、コールバックを呼ぶ直前に全メンバーを設定します。型別の配列と、各レジスタの先頭要素を示す<code>value_index</code>は、生成コード専用の内部ヘッダーで宣言します。</p>
 <p>通信書き込みでは、最大123レジスタ分（246バイト）の静的な作業領域に、検証中の値を要求順に保持します。数値は型に合った変数と作業領域の間で <code>memmove</code> を使って受け渡します。全項目とグループの検証に合格してから、変更のあった項目をレジスタのRAMに反映します。</p>
 <h3>6.7 公開ヘッダーと内部ヘッダー</h3>
-<p><code>modbus_reg_map_slave.h</code>は配列長とNVMサイズ・関連定数を公開します。<code>modbus_reg_map_slave_internal.h</code>は生成実装用で、レジスタ表、RAMポインタ、内部の型および文字列処理の宣言を持ちます。公開ヘッダーから内部ヘッダーをincludeする経路はありません。</p>
-<p>手書きコードはgetter／setter、NVM、write guard等の公開ヘッダーを利用してください。内部ヘッダーを使うのは、生成されたmap、access、NVM、parserの4 Cファイルです。出力一式には内部ヘッダーも同梱します。レジスタ表は外部リンケージを持ち、生成ファイル間で共有します。</p>
+<p>手書きコードでは、getter／setter、初期化・NVM、BUSY判定、書き込み検証など、利用する機能の公開ヘッダーを直接読み込みます。<code>modbus_reg_map_slave.h</code>は、構成に応じて数値型の別名、配列長、NVM関連の定数を公開します。</p>
+<p>生成するCファイルは<code>modbus_slave.c</code>の1本です。生成物には、実装専用の<code>modbus_reg_map_slave_internal.h</code>も含まれます。このヘッダーにはレジスタ表の要素型や件数などを定義します。公開ヘッダーから内部ヘッダーを読み込む経路はありません。</p>
+<p>レジスタ表<code>g_reg_table_slave</code>は<code>modbus_slave.c</code>内で<code>static const</code>として定義します。文字列検査関数<code>modbus_string_field_is_valid()</code>を生成する場合も、同じファイル内でのみ使用する<code>static</code>関数として定義します。</p>
 <h3>6.8 浮動小数点の入力検査と診断エコー</h3>
 <p>通信書き込み、NVM復元、直接呼び出す setter は、浮動小数点の値が下限以上かつ上限以下であることを確認します。上下限を含めて受け付け、NaN、正負の無限大、範囲外の値を拒否します。通信で配列に書き込む場合は、全要素の検査が成功してからRAMへ反映します。</p>
 <p>単体と配列の setter は、有限な現在値と入力値の大小で変更を判定します。+0 と -0 は同じ値として扱い、元の符号を保ちます。値が同じ場合も設定は成功し、更新通知が有効なら通知します。NVMへの保存要求は値が変わった場合にだけ行います。</p>
@@ -1718,7 +1719,7 @@ modbus_write_result_t modbus_user_group_validate_alarms(
 </tbody>
 </table>
 <p>通信を使う構成では、BUSY 判定を実装するファイルで <code>modbus_reg_busy_slave.h</code>、書き込み内容の検証を実装するファイルで <code>modbus_reg_write_guard_slave.h</code> を直接読み込みます。両方の機能または検証と <code>MB_BOOL</code> を併用するファイルでは両方を読み込みます。</p>
-<p>C のコンパイル対象は <code>modbus_slave.c</code> だけです。旧版の7本（<code>modbus_parser.c</code> と <code>modbus_reg_{map,access,enums,nvm,update_notify,write_guard}_slave.c</code>）から移行する場合は、旧生成物を退避してビルド対象から外し、手書きのコールバックは維持します。フォルダー出力で旧ファイルが残る場合も、重複してリンクしないようにしてください。</p>
+<p>C のコンパイル対象は <code>modbus_slave.c</code> だけです。</p>
 <p>生成一式を揃えて組み込み、手書きは公開ヘッダーを参照します。製品側で有効にした外部コールバックには、宣言に対応する実装を用意します。</p>
 <h2 id="readme-section-7" tabindex="-1">7. 開発・検証</h2>
 <p><a href="https://github.com/prevalmam/modbus-slave-regmap-generator/tree/main/src/editor/" target="_blank" rel="noopener noreferrer">TypeScriptとHTMLひな型</a>を編集し、Node.jsとnpmで配布HTMLを更新します。</p>

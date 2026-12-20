@@ -669,7 +669,7 @@ modbus_write_result_t modbus_user_group_validate_alarms(
 
 通信を使う構成では、BUSY 判定を実装するファイルで `modbus_reg_busy_slave.h`、書き込み内容の検証を実装するファイルで `modbus_reg_write_guard_slave.h` を直接読み込みます。両方の機能または検証と `MB_BOOL` を併用するファイルでは両方を読み込みます。
 
-C のコンパイル対象は `modbus_slave.c` だけです。旧版の7本（`modbus_parser.c` と `modbus_reg_{map,access,enums,nvm,update_notify,write_guard}_slave.c`）から移行する場合は、旧生成物を退避してビルド対象から外し、手書きのコールバックは維持します。フォルダー出力で旧ファイルが残る場合も、重複してリンクしないようにしてください。
+C のコンパイル対象は `modbus_slave.c` だけです。
 
 生成一式を揃えて組み込み、手書きは公開ヘッダーを参照します。製品側で有効にした外部コールバックには、宣言に対応する実装を用意します。
 
