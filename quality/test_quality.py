@@ -1221,7 +1221,7 @@ const char *test = "#if 0";
 
     @unittest.skipUnless(shutil.which("clang"), "Clang required")
     def test_function_type_qualifiers_reject_only_function_itself(self):
-        from engine import function_qualifier_findings
+        from engine import function_qualifier_findings, qualifier_exit_matches
         header = """typedef int check_t(void);
 typedef const check_t invalid_const;
 typedef volatile check_t invalid_volatile;
@@ -1239,14 +1239,51 @@ void probe(void) { int unrelated; }
             (folder / "check.h").write_text(header, encoding="utf-8")
             (folder / "probe.c").write_text(source, encoding="utf-8")
             proc = check_c89("clang", folder, ["probe.c"])
-            self.assertEqual(proc.returncode, 0)
-            self.assertIn(b"unused variable", proc.stderr)
             sources = {"probe.c":source.splitlines(), "check.h":header.splitlines()}
             hits = function_qualifier_findings(proc.stderr, sources)
+            self.assertTrue(qualifier_exit_matches(proc, hits), proc.stderr)
+            if not proc.returncode:
+                self.assertIn(b"unused variable", proc.stderr)
             self.assertEqual([(h["file"], h["line"], *decide(h, {}, {}, "")) for h in hits],
                              [(file, line, "FAIL", "MISRA 17.13")
                               for file, line in (("check.h", 2), ("check.h", 3), ("probe.c", 4))])
             self.assertEqual(function_qualifier_findings(proc.stderr, {}), [])
+
+    def test_function_type_qualifier_probe_requires_exact_errors(self):
+        from engine import function_qualifier_findings, qualifier_exit_matches
+        sources = {"test.c": ["typedef const check_t bad;"]}
+        prefix = "test.c:1:9: {}: 'const' qualifier on function type 'check_t' "
+        for code, level, message in (
+                (0, "warning", "has unspecified behavior"),
+                (1, "error", "has unspecified behavior [-Werror,-Wpedantic]"),
+                (1, "error", "has no effect and is a Clang extension [-Werror,-Wignored-qualifiers]")):
+            diag = prefix.format(level) + message
+            proc = subprocess.CompletedProcess([], code, stderr=diag.encode())
+            hits = function_qualifier_findings(proc.stderr, sources)
+            self.assertEqual([h["clang_diagnostic"] for h in hits], [diag])
+            self.assertTrue(qualifier_exit_matches(proc, hits))
+            proc.returncode = 1 - code
+            self.assertFalse(qualifier_exit_matches(proc, hits))
+        for other in ("test.c:1:2: error: invalid syntax", "fatal error: too many errors emitted",
+                      "clang: error: invalid argument", diag.replace("test.c", "external.h")):
+            proc = subprocess.CompletedProcess([], 1, stderr=(diag + "\n" + other).encode())
+            self.assertFalse(qualifier_exit_matches(proc, function_qualifier_findings(proc.stderr, sources)))
+
+    def test_function_type_qualifier_error_reaches_report(self):
+        from unittest.mock import patch
+        code = "typedef int check_t(void);\ntypedef const check_t bad;\n"
+        diag = ("test.c:2:9: error: 'const' qualifier on function type 'check_t' "
+                "has no effect and is a Clang extension [-Werror,-Wignored-qualifiers]")
+        other = "test.c:2:15: error: expected identifier"
+        for extra in ("", "\n" + " " * 3100 + "\n" + other):
+            proc = subprocess.CompletedProcess([], 1, stderr=(diag + extra).encode())
+            with patch("engine.check_c89", return_value=proc):
+                case = self.early_failure_report(code)
+            self.assertEqual((case["status"], case["syntax"], case["complete"]), ("FAIL", "FAIL", False))
+            self.assertIn(other if extra else "MISRA 17.13", case["reason"])
+            hit, = case["findings"]
+            self.assertEqual((hit["family"], hit["reason"], hit["line"], hit["clang_diagnostic"]),
+                             ("misra", "MISRA 17.13", 2, diag))
 
     @unittest.skipUnless(shutil.which("clang"), "Clang required")
     def test_unused_objects_and_write_only_review(self):

@@ -49,18 +49,22 @@ def assess(folder, spec, generated, run):
     case["analysis"] = raw["analysis"]
     case["unread"] = raw.get("unread", [])
     case["input_count"] = raw["input_count"]
-    if raw["syntax"] == "FAIL":
+    if raw["syntax"] == "FAIL" and not raw.get("issues"):
         return stop("FAIL", raw["syntax_error"])
     manifest = read(folder / "modbus_manifest.json")
     if raw["manifest"] != manifest["body_sha256"] or any(
             digest(folder / name) != meta["sha256"] for name,meta in manifest["files"].items()):
         return stop("INCOMPLETE", "解析後に生成物が変わりました")
-    if raw["analysis"] in ("PP_FAIL", "NAME_FAIL") and raw["issues"]:
+    if (raw["syntax"] == "FAIL" or raw["analysis"] in ("PP_FAIL", "NAME_FAIL")) and raw["issues"]:
         for hit in raw["issues"]:
             status, reason = decide(hit, manifest, {}, run["engine"]["cppcheck"])
             finding = dict(hit, status=status, reason=reason)
             case["findings"].append(dict(finding, family=family(finding)))
         case["counts"] = dict(Counter(h["status"] for h in case["findings"]))
+        if raw["analysis"] == "QUALIFIER_FAIL":
+            return stop("FAIL", "MISRA 17.13 違反のため、以降の解析を中止")
+        if raw["syntax"] == "FAIL":
+            return stop("FAIL", raw["syntax_error"])
         if raw["analysis"] == "NAME_FAIL":
             return stop("FAIL", "識別子の規約違反のため、以降の解析を中止")
         return stop("FAIL", "プリプロセッサ規約違反のため、以降の解析を中止")

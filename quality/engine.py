@@ -67,8 +67,9 @@ UNUSED_WARNINGS = ("-Wunused-variable", "-Wunused-const-variable", "-Wunused-but
 # This Clang diagnostic can be emitted without a -W option. Only match the
 # diagnostic for the function type itself, not its result, parameters or pointer.
 FUNCTION_QUALIFIER = re.compile(
-    r"(.+):(\d+):(\d+): warning: ('(?:const|volatile|restrict|_Atomic)' qualifier on function type "
-    r".+ has unspecified behavior)(?: \[-W[\w-]+\])?")
+    r"(.+):(\d+):(\d+): (warning|error): ('(?:const|volatile|restrict|_Atomic)' qualifier on function type "
+    r".+ (?:has unspecified behavior|has no effect and is a Clang extension|has no effect))"
+    r"(?: \[-W[\w-]+(?:,-W[\w-]+)*\])?")
 
 
 def function_qualifier_findings(stderr, sources):
@@ -77,13 +78,22 @@ def function_qualifier_findings(stderr, sources):
         match = FUNCTION_QUALIFIER.fullmatch(text)
         if not match:
             continue
-        file, line, column, message = match.groups()
+        file, line, column, level, message = match.groups()
         path = Path(file).as_posix()
-        if path in sources:
+        if path in sources and 1 <= int(line) <= len(sources[path]):
             issues.append(dict(diagnostic="clang-function-type-qualifier", custom="MISRA 17.13",
                                file=Path(path).name, line=int(line), column=int(column),
-                               source=sources[path][int(line)-1], severity="error", message=message))
+                               source=sources[path][int(line)-1], severity="error", message=message,
+                               clang_level=level, clang_diagnostic=text))
     return issues
+
+
+def qualifier_exit_matches(proc, hits):
+    """Accept exit 1 only when every Clang error is a recognized input diagnostic."""
+    errors = [line for line in proc.stderr.decode("utf-8", "replace").splitlines()
+              if re.search(r"(?:^|: )(?:fatal )?error:", line)]
+    expected = [h["clang_diagnostic"] for h in hits if h["clang_level"] == "error"]
+    return errors == expected and proc.returncode == (1 if errors else 0)
 
 
 def unused_findings(stderr, sources):
@@ -269,7 +279,9 @@ class Engine:
             (work / "prototype.c").write_text(prototype, encoding="utf-8")
             probe = check_c89(self.clang, work, ["prototype.c"])
             hits = function_qualifier_findings(probe.stderr, {"prototype.c": prototype.splitlines()})
-            if probe.returncode or [h["line"] for h in hits] != [2, 3]:
+            if (not qualifier_exit_matches(probe, hits) or [h["line"] for h in hits] != [2, 3]
+                    or not hits[0]["message"].startswith("'const' ")
+                    or not hits[1]["message"].startswith("'volatile' ")):
                 raise ValueError("Rule 17.13 Clang function qualifier self-test failed")
             verify_octal(work, self.numeric_rule)
             verify_enums(self.clang, work, self.generator_rules["GEN-001"])
@@ -359,11 +371,18 @@ class Engine:
             result.update(analysis="NAME_FAIL", syntax="NOT_RUN")
             return result
         proc = check_c89(self.clang, work, units)
+        sources = {p:(work / p).read_text(encoding="utf-8").splitlines() for p in inputs}
+        result["issues"].extend(function_qualifier_findings(proc.stderr, sources))
         if proc.returncode:
-            text = proc.stderr.decode("utf-8", "replace")[:3000]
+            text = proc.stderr.decode("utf-8", "replace")
             if "error:" not in text or "file not found" in text or "clang: error:" in text:
-                raise ValueError(text or "Clang failed")
-            result.update(syntax="FAIL", syntax_error=text)
+                raise ValueError(text[:3000] or "Clang failed")
+            result.update(syntax="FAIL", syntax_error=text[:3000])
+            if qualifier_exit_matches(proc, result["issues"]):
+                result["analysis"] = "QUALIFIER_FAIL"
+            elif result["issues"]:
+                # Keep other errors visible even after long source excerpts.
+                result["syntax_error"] = text
             return result
         result["issues"].extend(check_width_types(work, inputs))
         result["issues"].extend(check_similar_names(work, inputs))
@@ -397,8 +416,6 @@ class Engine:
             result["analysis"] = "COMPLETE"
         depths = slave.function_depths(errors, self.depth, inputs)
         result["max_depth"] = max((r["depth"] for r in depths), default=0)
-        sources = {p:(work / p).read_text(encoding="utf-8").splitlines() for p in inputs}
-        result["issues"].extend(function_qualifier_findings(proc.stderr, sources))
         unused = unused_findings(proc.stderr, sources)
         result["issues"].extend(unused)
         for e in errors:

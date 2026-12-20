@@ -364,12 +364,12 @@ void modbus_user_device_mode_updated(modbus_reg_update_source_t source)
 
 ### 5.7 保存用スナップショットを回収する
 
-`modbus_reg_nvm_slave.h` と `modbus_slave.c`に以下を生成します。
+全体初期化と部分初期化のAPIは、保存対象の有無にかかわらず生成します。NVMオフセットを指定した項目が1件以上ある場合は、保存要通知・スナップショット回収・復元の各APIも生成します。宣言は`modbus_reg_nvm_slave.h`、実装は`modbus_slave.c`に出力します。
 
 | API | 動作 |
 |---|---|
 | `modbus_reg_load_defaults()` | 起動準備として全RAMへDefaultを設定する |
-| `modbus_reg_reset_defaults(group)` | 選択グループを初期化し、保存要通知を立てる |
+| `modbus_reg_reset_defaults(group)` | 選択グループを初期化する。保存対象がある構成では、初期化に成功すると保存要通知を立てる |
 | `modbus_reg_nvm_mark_dirty()` | 明示的に保存要通知を立てる |
 | `modbus_reg_nvm_capture_if_changed(dst, capacity)` | 保存対象を同期コピーし、成功時に今回分の通知を消費する |
 | `modbus_reg_nvm_restore(src, size)` | 保存データ全体を同期検査・復元し、不正項目をDefaultへ補修する |
@@ -615,9 +615,11 @@ modbus_write_result_t modbus_user_group_validate_alarms(
 
 ### 6.7 公開ヘッダーと内部ヘッダー
 
-`modbus_reg_map_slave.h`は配列長とNVMサイズ・関連定数を公開します。`modbus_reg_map_slave_internal.h`は生成実装用で、レジスタ表、RAMポインタ、内部の型および文字列処理の宣言を持ちます。公開ヘッダーから内部ヘッダーをincludeする経路はありません。
+手書きコードでは、getter／setter、初期化・NVM、BUSY判定、書き込み検証など、利用する機能の公開ヘッダーを直接読み込みます。`modbus_reg_map_slave.h`は、構成に応じて数値型の別名、配列長、NVM関連の定数を公開します。
 
-手書きコードはgetter／setter、NVM、write guard等の公開ヘッダーを利用してください。内部ヘッダーを使うのは、生成されたmap、access、NVM、parserの4 Cファイルです。出力一式には内部ヘッダーも同梱します。レジスタ表は外部リンケージを持ち、生成ファイル間で共有します。
+生成するCファイルは`modbus_slave.c`の1本です。生成物には、実装専用の`modbus_reg_map_slave_internal.h`も含まれます。このヘッダーにはレジスタ表の要素型や件数などを定義します。公開ヘッダーから内部ヘッダーを読み込む経路はありません。
+
+レジスタ表`g_reg_table_slave`は`modbus_slave.c`内で`static const`として定義します。文字列検査関数`modbus_string_field_is_valid()`を生成する場合も、同じファイル内でのみ使用する`static`関数として定義します。
 
 ### 6.8 浮動小数点の入力検査と診断エコー
 
