@@ -1,0 +1,7 @@
+{
+  "id": "GEN-001",
+  "engine": "clang",
+  "check": "register_enum_lookup",
+  "severity": "error",
+  "allow_deviation": false
+}

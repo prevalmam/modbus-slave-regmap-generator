@@ -1,4 +1,5 @@
 import {readFile, writeFile} from "node:fs/promises";
+import {checkDecisionCoverage} from "./check-decision-coverage.cjs";
 import {renderEditorReadme} from "./render-editor-readme.mjs";
 
 const [template, script, license, readme] = (await Promise.all([
@@ -7,6 +8,7 @@ const [template, script, license, readme] = (await Promise.all([
   readFile(new URL("../LICENSE", import.meta.url), "utf8"),
   renderEditorReadme()
 ])).map(text => text.replace(/\r\n?/g, "\n"));
+const nameRules = JSON.parse(await readFile(new URL("../quality/name_rules.json", import.meta.url), "utf8"));
 const marker = "/* @editor-script */";
 const parts = template.split(marker);
 if (parts.length !== 2 || /<\/script/i.test(script)) {
@@ -47,20 +49,57 @@ const fontMarker = "/* @editor-fonts */";
 if (template.split(fontMarker).length !== 2) {
   throw new Error("The editor template must contain one font slot.");
 }
-let html = parts.join(script.trimEnd())
+// Tests also rebuild from the script of an already self-contained editor.
+const dictionary = JSON.parse(await readFile(new URL("../src/editor/standard-dictionary.json", import.meta.url), "utf8"));
+const forbidden = JSON.parse(await readFile(new URL("../src/editor/forbidden-dictionary.json", import.meta.url), "utf8"));
+const bundled = script.trimEnd().replace('"@name-rules@"', () => JSON.stringify(JSON.stringify(nameRules)))
+  .replace('"@word-policy@"', () => JSON.stringify(JSON.stringify({standard: dictionary, forbidden})));
+if (/<\/script/i.test(bundled)) throw Error("Invalid identifier policy");
+let html = parts.join(bundled)
   .replace(fontMarker, () => fontAssets.map(font => font.css).join("\n"))
   .replace("<!doctype html>", "<!doctype html>\n" + banner);
+function escapeText(text) {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
 for (const {marker, license: text} of [{marker: "<!-- @license-text -->", license}, ...fontAssets]) {
   if (template.split(marker).length !== 2 || !text.trim()) {
     throw new Error(`Missing license text or unique template slot: ${marker}`);
   }
-  const escaped = text.replace(/\r\n?/g, "\n").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const escaped = escapeText(text.replace(/\r\n?/g, "\n"));
   html = html.replace(marker, () => escaped);
 }
+const dictionaryMarker = "<!-- @standard-dictionary -->";
+if (template.split(dictionaryMarker).length !== 2) {
+  throw new Error("The editor template must contain one standard dictionary slot.");
+}
+const rows = dictionary.map(({word, variants, fullName, japanese, kind, usedByGenerator}) => {
+  const forms = variants.map(variant => `<span>${escapeText(variant)}</span>`).join("");
+  const name = fullName === word ? "" : `<small>${escapeText(fullName)}</small>`;
+  return `            <tr>
+              <td data-column-type="identifier" data-ui-role="id">${escapeText(word)}</td>
+              <td class="dictionary-variants" data-column-type="identifier" data-ui-role="id">${forms}</td>
+              <td data-column-type="text">${escapeText(japanese)}${name}</td>
+              <td data-column-type="category">${escapeText(kind)}</td>
+              <td data-column-type="category">${usedByGenerator == null ? "未判定" : usedByGenerator ? "○" : "―"}</td>
+            </tr>`;
+});
+html = html.replace(dictionaryMarker, () => rows.join("\n"));
+const forbiddenMarker = "<!-- @forbidden-dictionary -->";
+if (template.split(forbiddenMarker).length !== 2) {
+  throw new Error("The editor template must contain one forbidden dictionary slot.");
+}
+const forbiddenRows = forbidden.map(({word, alternatives, japanese, reason}) => `            <tr>
+              <td data-column-type="identifier" data-ui-role="id">${escapeText(word)}</td>
+              <td data-column-type="identifier" data-ui-role="id">${alternatives.map(escapeText).join(" / ")}</td>
+              <td data-column-type="text">${escapeText(japanese)}</td>
+              <td data-column-type="text">${escapeText(reason)}</td>
+            </tr>`);
+html = html.replace(forbiddenMarker, () => forbiddenRows.join("\n"));
 const readmeMarker = "<!-- @editor-readme -->";
 if (template.split(readmeMarker).length !== 2) {
   throw new Error("The editor template must contain one README slot.");
 }
 html = html.replace(readmeMarker, () => readme);
+checkDecisionCoverage(html);
 await writeFile(output, savedDraft === undefined ? html :
   html.replace(draftSlot, (_, open, _empty, close) => open + savedDraft + close), "utf8");

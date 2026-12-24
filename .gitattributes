@@ -1,0 +1,2 @@
+# Keep the shipped one-file editor byte-stable across checkouts.
+/modbus-regmap-editor.html text eol=lf

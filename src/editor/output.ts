@@ -17,7 +17,7 @@ async function outputDigest(data: string | ArrayBuffer): Promise<OutputDigest> {
 
 // Match declarations in our generated headers only. Keep integration hooks and
 // internal helpers separate from the API facts used for Rule 8.7.
-function outputFacts(files: GeneratedFiles, owners: Map<string, AccessOwner>) {
+function outputFacts(files: GeneratedFiles, owners: Map<string, AccessOwner>, definition: RegmapDocument) {
   const public_apis = [], public_macros = [], integration_hooks = [];
   const headers: Record<string, string> = {
     "modbus_reg_access_slave.h": "register",
@@ -27,6 +27,7 @@ function outputFacts(files: GeneratedFiles, owners: Map<string, AccessOwner>) {
     "modbus_reg_idx_slave.h": "index",
     "modbus_reg_bits_slave.h": "bits",
     "modbus_reg_enums_slave.h": "enums",
+    "modbus_reg_busy_slave.h": "busy",
     "modbus_reg_write_guard_slave.h": "guard",
     "modbus_reg_update_notify_slave.h": "notification"
   };
@@ -36,7 +37,7 @@ function outputFacts(files: GeneratedFiles, owners: Map<string, AccessOwner>) {
       const where = {header, line: i + 1};
       const fn = /^(?:extern\s+)?\w+\s+(\w+)\s*\(/.exec(line)?.[1];
       if (fn) {
-        if (fn.startsWith("modbus_user_") || fn === "ModbusPort_RequestSend") {
+        if (fn.startsWith("modbus_user_") || fn === "modbus_port_request_send") {
           integration_hooks.push({name: fn, ...where});
         } else if (area === "register" || area === "nvm" || area === "parser") {
           if (area === "register" && !owners.has(fn)) throw Error("アクセサの対応を確認できません。 " + fn);
@@ -46,10 +47,13 @@ function outputFacts(files: GeneratedFiles, owners: Map<string, AccessOwner>) {
       const macro = /^#define\s+(\w+)\s+(.+)$/.exec(line);
       if (!macro) continue;
       const [, name, expression] = macro;
-      const size = area === "register" && /^MODBUS_(\w+)_(MAX_LENGTH|BUFFER_SIZE)$/.exec(name);
-      const owner = size ? owners.get("get_" + size[1] + "_copy") : undefined;
-      const category = owner || name === "NVM_MAX_ENTRY_SIZE_BYTES" ? "public_size" :
-        area === "guard" && name === "MB_TRUE" ? "busy_callback_constant" : "other";
+      const size = area === "register" && /^MODBUS_(\w+)_(MAXIMUM_LENGTH|BUFFER_SIZE)$/.exec(name);
+      const owner = size ? owners.get("modbus_get_" + size[1].toLowerCase() + "_copy") : undefined;
+      const index = area === "index" && /^\((0|[1-9]\d*)U\)$/.exec(expression);
+      const row = index ? definition.registers[Number(index[1])] : undefined;
+      const category = owner || name === "NVM_MAXIMUM_ENTRY_SIZE_BYTES" ? "public_size" :
+        row && row.type !== "reserved" && name === "MODBUS_INDEX_" + row.name.toUpperCase() ? "register_index" :
+        area === "busy" && name === "MODBUS_TRUE" ? "busy_callback_constant" : "other";
       public_macros.push({name, ...where, expression, macro_type: category, ...owner});
     }
   }
@@ -72,7 +76,7 @@ async function makeOutputPackage(validated: ValidatedProject, catalog: string) {
     schema_version: 1, generator: "modbus-slave-regmap-generator",
     definition_sha256: (await outputDigest(outputJson(definition))).sha256,
     register_count: definition.registers.length, files: index, identifiers,
-    ...outputFacts(code, owners)
+    ...outputFacts(code, owners, definition)
   };
   // The digest covers the UTF-8 JSON body before this field is appended.
   const body_sha256 = (await outputDigest(outputJson(body))).sha256;
@@ -116,6 +120,10 @@ async function writeOutputFolder(dir: FileSystemDirectoryHandle, files: Generate
   const manifest = await readOutput(dir, MANIFEST_JSON);
   const previous = manifest ? await previousOutputIndex(manifest) : null;
   const obsolete = Object.keys(previous ?? {}).filter(name => !names.includes(name));
+  // Never mix profiles or remove obsolete files in this experiment.
+  if (obsolete.length) {
+    throw Error("実験版の出力先には新しいフォルダーを指定してください。旧構成のファイル " + obsolete.join("、"));
+  }
   const changes: {name: string; before: string | null; after: string}[] = [];
   const conflicts: string[] = [];
   // Only current generator-owned names are opened, never names from disk.

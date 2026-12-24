@@ -1,23 +1,42 @@
 "use strict";
+const {fixtureProject} = require("./fixture-words.cjs");
+const {featureDefinitions} = require("./c-test-layout.cjs");
 const assert=require("node:assert/strict"),{test}=require("node:test"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
 const core=require("./editor-core.cjs"),{loadBitsetApi,functionBody}=require("./bitset-test-support.cjs");
 const plain=value=>JSON.parse(JSON.stringify(value));
 function editorSource(){const html=fs.readFileSync(path.join(__dirname,"../modbus-regmap-editor.html"),"utf8");return {html,source:[...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)].find(m=>!m[1].includes("application/json"))[2]};}
 function editorFunction(source,name){const start=source.indexOf("function "+name+"(");assert.ok(start>=0,name);let end=source.indexOf("{",start)+1,depth=1;while(depth){if(source[end]==="{")depth++;if(source[end]==="}")depth--;end++;}return source.slice(start,end);}
 function draft() {
- const p=core.sampleProject();p.enums=[];
+ const p=fixtureProject(core.sampleProject());p.enums=[];
  p.bitsetDefs=[{id:"flags_16",label:"Flags 16",width:16,bits:[{bit:0,id:"low",label:"Low"},{bit:15,id:"high",label:"High"}]},
  {id:"flags_32",label:"Flags 32",width:32,bits:[{bit:0,id:"low",label:"Low"},{bit:31,id:"high",label:"High"}]}];
- p.registers=[{...core.draftRow({address:0,name:"Flags16",type:"uint16_t",nvmOffset:0,updateNotify:true}),bitsetDomain:{kind:"bitset",bitsetId:"flags_16",default:0}},
- {...core.draftRow({address:2,name:"Flags32",type:"uint32_t",max:4294967295,nvmOffset:4,updateNotify:true}),bitsetDomain:{kind:"bitset",bitsetId:"flags_32",default:0}}];
+ p.registers=[{...core.draftRow({address:0,name:"flags16",type:"uint16_t",nvmOffset:0,updateNotify:true}),bitsetDomain:{kind:"bitset",bitsetId:"flags_16",default:0}},
+ {...core.draftRow({address:2,name:"flags32",type:"uint32_t",max:4294967295,nvmOffset:4,updateNotify:true}),bitsetDomain:{kind:"bitset",bitsetId:"flags_32",default:0}}];
  return p;
 }
 function generate(p=draft()) {const result=core.inspectProject(p);assert.equal(result.errors.length,0,JSON.stringify(result.errors));return {doc:result.validated.documentValue,files:core.generateModbusFiles(result.validated)};}
 
 test("schema 7 roundtrips bitsets and reset groups",()=>{
  const {doc}=generate();assert.equal(doc.schemaVersion,9);assert.deepEqual(plain(generate(core.decodeProject(plain(doc)).project).doc),plain(doc));
- const current=generate(core.sampleProject()).doc;
+ const current=generate(fixtureProject(core.sampleProject())).doc;
  const loaded=core.decodeProject(plain(current)).project;assert.deepEqual(plain(loaded.resetGroupDefs),plain(current.resetGroupDefs));
+});
+
+test("sample bitsets use bare IDs while saved IDs ending in _bits roundtrip unchanged",()=>{
+ const saved=plain(generate(fixtureProject(core.sampleProject())).doc);
+ for(const [name,id] of [["system_flags","system_status"],["system_flags_32","system_status_extended"]]){
+  const definition=saved.bitsetDefs.find(d=>d.id===id);
+  const domain=saved.registers.find(r=>r.name===name).valueDomain;
+  assert.ok(definition,id);
+  assert.equal(domain.bitsetId,id);
+  definition.id=domain.bitsetId=id+"_bits";
+ }
+ const {doc,files}=generate(core.decodeProject(plain(saved)).project);
+ assert.deepEqual(plain(doc),saved);
+ assert.match(files["modbus_reg_bits_slave.h"],/\bmodbus_system_status_bits_bits_t;/);
+ assert.match(files["modbus_reg_bits_slave.h"],/\bmodbus_system_status_extended_bits_bits_t;/);
+ assert.match(files["modbus_reg_access_slave.h"],/\bmodbus_system_status_bits_bits_t modbus_get_system_flags_bits\(void\);/);
+ assert.match(files["modbus_reg_access_slave.h"],/\bmodbus_system_status_extended_bits_bits_t modbus_get_system_flags_32_bits\(void\);/);
 });
 
 test("invalid widths, duplicate positions/names, fields, types and references are rejected",()=>{
@@ -28,39 +47,55 @@ test("invalid widths, duplicate positions/names, fields, types and references ar
  p=>p.registers[0].type="float",p=>p.registers[0].type="uint32_t",p=>p.registers[0].length="2",
  p=>p.registers[0].bitsetDomain.bitsetId="missing",p=>p.registers[1].bitsetDomain.default=4294967296,
  p=>p.registers[1].bitsetDomain.default=-1,p=>p.registers[1].bitsetDomain.default=0.5,p=>p.registers[0].default="invalid",
- p=>p.registers.push(core.draftRow({address:20,name:"Flags16_low",nvmOffset:"-"}))];
+ p=>p.registers.push(core.draftRow({address:20,name:"flags16_low",nvmOffset:"-"}))];
  for(const change of changes){const p=draft();change(p);assert.equal(core.inspectProject(p).validated,null,change.toString());}
 });
 test("bit types and masks use ordinary structs and width-safe constants without raw setters",()=>{
  const {files}=generate(),h=files["modbus_reg_bits_slave.h"],api=files["modbus_reg_access_slave.h"];
- assert.match(h,/#define FLAGS_16_HIGH_MASK \(\(uint16_t\)1U << 15\)/);assert.match(h,/#define FLAGS_32_HIGH_MASK \(1UL << 31\)/);
+ assert.match(h,/#define FLAGS_16_HIGH_MASK \(\(uint16_t\)1U << 15U\)/);assert.match(h,/#define FLAGS_32_HIGH_MASK \(1UL << 31U\)/);
  assert.match(h,/modbus_bit_state_t low;/);assert.doesNotMatch(h,/\blow\s*:/);
- assert.match(api,/flags_32_bits_t get_Flags32_bits\(void\)/);assert.match(api,/int set_Flags32_bits\(flags_32_bits_t bits\)/);
- assert.doesNotMatch(api,/int set_Flags(?:16|32)\(/);assert.doesNotMatch(api,/int set_Flags(?:16|32)_masked\(/);
- assert.match(api,/uint32_t get_Flags32\(void\)/);assert.ok(!Object.hasOwn(files,"modbus_reg_bits_slave.c"));
+ assert.match(api,/\bmodbus_flags_32_bits_t modbus_get_flags32_bits\(void\)/);assert.match(api,/int16_t modbus_set_flags32_bits\(const modbus_flags_32_bits_t bits\)/);
+ assert.doesNotMatch(api,/int16_t modbus_set_flags(?:16|32)\(/);assert.doesNotMatch(api,/int16_t modbus_set_flags(?:16|32)_masked\(/);
+ assert.match(api,/uint32_t modbus_get_flags32\(void\)/);assert.ok(!Object.hasOwn(files,"modbus_reg_bits_slave.c"));
  assert.ok(!h.includes("modbus_reg_access_slave.h"));
+});
+test("32-bit masks clear only the selected bit without widening the complement",()=>{
+ const p=draft();
+ p.bitsetDefs[1].bits=Array.from({length:32},(_,bit)=>({bit,id:"b"+bit,label:"Bit "+bit}));
+ const {files}=generate(p);
+ const {api,state}=loadBitsetApi(files,"flags32","flags_32",32);
+ for(let bit=0;bit<32;bit++){
+  const fn="modbus_set_flags32_b"+bit;
+  const {body}=functionBody(files["modbus_slave.c"],fn);
+  assert.ok(body.includes("& ~FLAGS_32_B"+bit+"_MASK"));
+  state.raw=0xffffffff;
+  assert.equal(api[fn](0),1);
+  assert.equal(state.raw,0xffffffff-2**bit);
+  assert.equal(api[fn](1),1);
+  assert.equal(state.raw,0xffffffff);
+ }
 });
 test("16-bit masks declare the left operand width for every bit, including 8 and 9",()=>{
  const p=draft();
  p.bitsetDefs[0].bits=Array.from({length:16},(_,bit)=>({bit,id:"b"+bit,label:"Bit "+bit}));
  const {files}=generate(p);
  const header=files["modbus_reg_bits_slave.h"];
- const {api,state}=loadBitsetApi(files,"Flags16","flags_16",16);
+ const {api,state}=loadBitsetApi(files,"flags16","flags_16",16);
  for(let bit=0;bit<16;bit++){
-  assert.ok(header.includes("#define FLAGS_16_B"+bit+"_MASK ((uint16_t)1U << "+bit+")"));
+  assert.ok(header.includes("#define FLAGS_16_B"+bit+"_MASK ((uint16_t)1U << "+bit+"U)"));
   state.raw=0;
-  assert.equal(api["set_Flags16_b"+bit](1),1);
+  assert.equal(api["modbus_set_flags16_b"+bit](1),1);
   assert.equal(state.raw,2**bit);
-  assert.equal(api["get_Flags16_b"+bit](),1);
+  assert.equal(api["modbus_get_flags16_b"+bit](),1);
   state.raw=0xffff;
-  assert.equal(api["set_Flags16_b"+bit](0),1);
+  assert.equal(api["modbus_set_flags16_b"+bit](0),1);
   assert.equal(state.raw,0xffff-2**bit);
  }
 });
 for(const width of [16,32])test("single exit and guarded commit for "+width+" bit setters",()=>{
- const {files}=generate(),name="Flags"+width,{api,state}=loadBitsetApi(files,name,"flags_"+width,width);
+ const {files}=generate(),name="flags"+width,{api,state}=loadBitsetApi(files,name,"flags_"+width,width);
  for(const suffix of ["low","high","bits"]){
-  const fn="set_"+name+"_"+suffix;
+  const fn="modbus_set_"+name+"_"+suffix;
   const {body}=functionBody(files["modbus_slave.c"],fn);
   assert.equal((body.match(/\breturn\b/g)||[]).length,1);
   assert.match(body,/return result;\s*$/);
@@ -74,25 +109,25 @@ for(const width of [16,32])test("single exit and guarded commit for "+width+" bi
  }
 });
 for(const width of [16,32])test("emitted "+width+" bit APIs preserve reserved bits, validate before commit and notify once",()=>{
- const {files}=generate(),name="Flags"+width,{api,state}=loadBitsetApi(files,name,"flags_"+width,width);
+ const {files}=generate(),name="flags"+width,{api,state}=loadBitsetApi(files,name,"flags_"+width,width);
  state.raw=4;
- assert.equal(api["set_"+name+"_high"](1),1);assert.equal(state.raw,2**(width-1)+4);assert.equal(state.attempts,1);assert.equal(state.notifications,1);
- assert.equal(api["get_"+name+"_high"](),1);assert.equal(api["get_"+name+"_low"](),0);
- assert.deepEqual(plain(api["get_"+name+"_bits"]()),{low:0,high:1});
- for(const invalid of [-1,2,65535]){const before={...state};assert.equal(api["set_"+name+"_low"](invalid),0);assert.deepEqual(state,before);
-  assert.equal(api["set_"+name+"_bits"]({low:1,high:invalid}),0);assert.deepEqual(state,before);}
- let before={...state};assert.equal(api["set_"+name+"_bits"]({low:1,high:0}),1);assert.equal(state.raw,5);assert.equal(state.attempts,before.attempts+1);assert.equal(state.notifications,before.notifications+1);
- before={...state};assert.equal(api["set_"+name+"_bits"]({low:1,high:0}),1);assert.equal(state.dirty,before.dirty);assert.equal(state.notifications,before.notifications+1);
- state.reject=true;before={...state};assert.equal(api["clear_"+name+"_all"](),0);assert.equal(state.raw,before.raw);assert.equal(state.notifications,before.notifications);
- state.reject=false;before={...state};assert.equal(api["clear_"+name+"_all"](),1);assert.equal(state.raw,0);assert.equal(state.notifications,before.notifications+1);
+ assert.equal(api["modbus_set_"+name+"_high"](1),1);assert.equal(state.raw,2**(width-1)+4);assert.equal(state.attempts,1);assert.equal(state.notifications,1);
+ assert.equal(api["modbus_get_"+name+"_high"](),1);assert.equal(api["modbus_get_"+name+"_low"](),0);
+ assert.deepEqual(plain(api["modbus_get_"+name+"_bits"]()),{low:0,high:1});
+ for(const invalid of [-1,2,65535]){const before={...state};assert.equal(api["modbus_set_"+name+"_low"](invalid),0);assert.deepEqual(state,before);
+  assert.equal(api["modbus_set_"+name+"_bits"]({low:1,high:invalid}),0);assert.deepEqual(state,before);}
+ let before={...state};assert.equal(api["modbus_set_"+name+"_bits"]({low:1,high:0}),1);assert.equal(state.raw,5);assert.equal(state.attempts,before.attempts+1);assert.equal(state.notifications,before.notifications+1);
+ before={...state};assert.equal(api["modbus_set_"+name+"_bits"]({low:1,high:0}),1);assert.equal(state.dirty,before.dirty);assert.equal(state.notifications,before.notifications+1);
+ state.reject=true;before={...state};assert.equal(api["modbus_clear_"+name+"_all"](),0);assert.equal(state.raw,before.raw);assert.equal(state.notifications,before.notifications);
+ state.reject=false;before={...state};assert.equal(api["modbus_clear_"+name+"_all"](),1);assert.equal(state.raw,0);assert.equal(state.notifications,before.notifications+1);
 });
 test("unnotified bit registers have no notification and unknown raw bits stay valid for RAM/NVM/parser",()=>{
  const p=draft();p.registers[1].updateNotify=false;p.registers[1].bitsetDomain.default=0xffffffff;
  const {files,doc}=generate(p);assert.equal(doc.registers[1].valueDomain.default,0xffffffff);
- const {api,state}=loadBitsetApi(files,"Flags32","flags_32",32);state.raw=0xffffffff;
- assert.equal(api.set_Flags32_low(0),1);assert.equal(state.raw,0xfffffffe);assert.equal(state.notifications,0);
- assert.match(files["modbus_slave.c"],/4294967295UL, \/\* max_Flags32 \*\//);
- assert.doesNotMatch(files["modbus_slave.c"].split("/* --- Protocol parser --- */")[1],/FLAGS_32_(?:LOW|HIGH)_MASK/);
+ const {api,state}=loadBitsetApi(files,"flags32","flags_32",32);state.raw=0xffffffff;
+ assert.equal(api.modbus_set_flags32_low(0),1);assert.equal(state.raw,0xfffffffe);assert.equal(state.notifications,0);
+ assert.match(files["modbus_slave.c"],/4294967295UL, \/\* max_flags32 \*\//);
+ assert.doesNotMatch(featureDefinitions(files["modbus_slave.c"], "Protocol parser"),/FLAGS_32_(?:LOW|HIGH)_MASK/);
 });
 
 test("bitset detail uses numeric masks including bit 31 and refuses unsupported rows",()=>{
@@ -133,8 +168,9 @@ test("HTML draft loader rejects old drafts and preserves current unfinished bits
  const {source}=editorSource();
  const names=["isObject","isList","TEXT_FIELDS","FLAGS","decodeEnum","decodeBitset","decodeGroupValidationDefs","registerTypeFromName"];
  const c=vm.createContext(Object.fromEntries(names.map(name=>[name,vm.runInContext(name,core)])));
+ c.decodeUserWords=core.decodeUserWords;
  vm.runInContext(editorFunction(source,"parseHtmlDraft"),c);
- const old={version:1,sourceName:"old.json",project:core.sampleProject(),enumForm:null};delete old.project.bitsetDefs;
+ const old={version:1,sourceName:"old.json",project:fixtureProject(core.sampleProject()),enumForm:null};delete old.project.bitsetDefs;
  for(const row of old.project.registers)delete row.bitsetDomain;
  assert.throws(()=>c.parseHtmlDraft(JSON.stringify(old)));
  const current={version:4,sourceName:"bits.json",project:draft(),enumForm:null,bitsetForm:{index:null,id:"pending",label:"Pending",width:"32",bits:[{bit:"",id:"",label:""}]}};
@@ -149,7 +185,7 @@ test("bit headers follow assignments while saved definitions remain available",(
  const second=p.registers.pop();
  const {doc,files}=generate(p);
  assert.equal(doc.bitsetDefs.length,2);
- assert.match(files["modbus_reg_bits_slave.h"],/flags_16_bits_t/);
+ assert.match(files["modbus_reg_bits_slave.h"],/modbus_flags_16_bits_t/);
  assert.doesNotMatch(files["modbus_reg_bits_slave.h"],/flags_32/i);
  const domain=p.registers[0].bitsetDomain;
  p.registers[0].bitsetDomain=null;
@@ -163,12 +199,12 @@ test("bit headers follow assignments while saved definitions remain available",(
 });
 
 for(const width of [16,32]) test("full "+width+" bit writes replace every bit without reading RAM",()=>{
- const p=draft(),name="Flags"+width;
+ const p=draft(),name="flags"+width;
  const def=p.bitsetDefs.find(d=>d.width===width);
  def.bits=Array.from({length:width},(_,i)=>({bit:width-i-1,id:"flag"+i,label:"Flag"+i}));
  const {files}=generate(p);
  const {api,state}=loadBitsetApi(files,name,def.id,width);
- const write=api["set_"+name+"_bits"];
+ const write=api["modbus_set_"+name+"_bits"];
  const values=n=>Object.fromEntries(def.bits.map(b=>[b.id,(n>>>b.bit)&1]));
  state.raw=123;
  for(const n of [0,1,2**(width-1),2**width-1,0xaaaa,0x5555]){
@@ -185,4 +221,21 @@ for(const width of [16,32]) test("full "+width+" bit writes replace every bit wi
  state.reject=true;
  assert.equal(write(values(0)),0);
  assert.deepEqual(state,{...before,reject:true,attempts:before.attempts+1});
+});
+
+test("shared partial bitsets emit one private mask and preserve the high reserved bit", () => {
+ const p=draft();
+ p.bitsetDefs[1].bits=Array.from({length:31},(_,bit)=>({bit,id:"flag_"+bit,label:"Flag "+bit}));
+ p.registers.push({...p.registers[1],name:"other_flags",address:"4",nvmOffset:"8"});
+ const {files}=generate(p);
+ const source=files["modbus_slave.c"];
+ assert.equal((source.match(/^#define MODBUS_USED_FLAGS_32_BITS /gm)||[]).length,1);
+ assert.equal((source.match(/~MODBUS_USED_FLAGS_32_BITS/g)||[]).length,2);
+ assert.ok(source.split("\n").filter(line=>line.includes("_bits_raw(")).every(line=>line.length<120));
+ for(const name of ["flags32","other_flags"]) {
+  const {api,state,bits}=loadBitsetApi(files,name,"flags_32",32);
+  state.raw=0x80000000;
+  assert.equal(api["modbus_set_"+name+"_bits"](Object.fromEntries(bits.map(bit=>[bit,1]))),1);
+  assert.equal(state.raw,0xffffffff);
+ }
 });

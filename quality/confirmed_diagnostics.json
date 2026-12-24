@@ -1,0 +1,11 @@
+{
+  "nullPointer": "Dir 4.1",
+  "missingReturn": "17.4",
+  "arrayIndexOutOfBounds": "18.1",
+  "bufferAccessOutOfBounds": "18.1",
+  "overlappingWriteFunction": "19.1",
+  "subtractPointers": "18.2",
+  "comparePointers": "18.3",
+  "returnDanglingLifetime": "18.6",
+  "danglingLifetime": "18.6"
+}

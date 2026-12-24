@@ -1,0 +1,17 @@
+{
+  "FUNC-001": {
+    "check": "variadic",
+    "severity": "error",
+    "allow_deviation": false
+  },
+  "PTR-001": {
+    "check": "pointer-subtract",
+    "severity": "error",
+    "allow_deviation": false
+  },
+  "PTR-002": {
+    "check": "pointer-order",
+    "severity": "error",
+    "allow_deviation": false
+  }
+}

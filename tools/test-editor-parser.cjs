@@ -1,14 +1,33 @@
 "use strict";
+const {mockBindings, joinCExpressions} = require("./c-test-layout.cjs");
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const vm = require("node:vm");
 const core = require("./editor-core.cjs");
+const {protocolConstants} = require("./read-test-support.cjs");
 const inspection = core.inspectProject(core.sampleProject());
 assert.equal(inspection.errors.length, 0);
-const parser = core.generateModbusFiles(inspection.validated)["modbus_slave.c"];
+const generated = core.generateModbusFiles(inspection.validated);
+const parser = generated["modbus_slave.c"];
+
+test("generated Doxygen blocks stay attached to the API and protocol constants", () => {
+  function commentFor(source, symbol) {
+    const blocks = [...source.matchAll(/\/\*\*[^]*?\*\/\s*([^\n]+)/g)];
+    const block = blocks.find(match => match[1].includes(symbol));
+    assert.ok(block, symbol);
+    return block[0];
+  }
+  const header = generated["modbus_parser.h"];
+  assert.match(commentFor(header, "modbus_port_request_send("), /@warning\s/);
+  const parse = commentFor(header, "modbus_parse_and_reply(");
+  assert.match(parse, /@pre\s/);
+  assert.match(parse, /@see\s+MODBUS over Serial Line/);
+  assert.match(commentFor(parser, "MODBUS_CRC_INITIAL"), /@see\s+MODBUS over Serial Line/);
+  assert.match(commentFor(parser, "is_same_binary_field "), /@note\s/);
+});
 
 function definition(name) {
-  const match = new RegExp("(?:^|\\n)(?:static\\s+)?(?:void|int|uint16_t)\\s+" + name + "\\([^;{]*\\)\\s*\\{", "m").exec(parser);
+  const match = new RegExp("(?:^|\\n)(?:static\\s+)?(?:void|int16_t|uint16_t|uint32_t|modbus_bool_t)\\s+" + name + " \\([^;{]*\\)\\s*\\{", "m").exec(parser);
   assert.ok(match, "Missing C function: " + name);
   let end = match.index + match[0].length, depth = 1;
   while (depth) {
@@ -16,50 +35,60 @@ function definition(name) {
     else if (parser[end] === "}") depth--;
     end++;
   }
-  return parser.slice(match.index, end);
+  return joinCExpressions(parser.slice(match.index, end));
 }
 
 // Execute the emitted algorithms in JS after adapting C declarations/casts.
 // C89 syntax and target-specific types are checked separately with Clang.
 function expressions(c) {
   return c.replace(/\(void \*\)0/g, "null")
+    .replace(/\bMODBUS_FALSE\b/g, "0").replace(/\bMODBUS_TRUE\b/g, "1")
     .replace(/->/g, ".")
-    .replace(/\(uint(?:8|16|32)_t\)/g, "")
+    .replace(/\((?:modbus_uint8_t|uint16_t|uint32_t)\)/g, "")
     .replace(/sizeof\(frame\)/g, "frame.length")
     .replace(/\b(0x[\da-f]+|\d+)(?:UL|U)\b/gi, "$1");
 }
 function jsFunction(name, parameters) {
-  return expressions(definition(name)
+  return expressions(mockBindings(definition(name))
     .replace(/\bfunction\b/g, "function_code")
     .replace(/^[\s\S]*?\)\s*\{/, "function " + name + "(" + parameters + ") {")
-    .replace(/\buint8_t\s+(\w+)\[(\d+)(?:U)?\];/g, "let $1 = new Uint8Array($2);")
-    .replace(/const uint8_t\s*\*data\s*=\s*\(void \*\)0;/g, "let data = null;")
-    .replace(/const uint8_t\s*\*data\s*=/g, "let data =")
-    .replace(/&rx_buf\[(\d+)\]/g, "rx_buf.subarray($1)")
+    .replace(/\bmodbus_uint8_t\s+(\w+)\[(\d+)(?:U)?\];/g, "let $1 = new Uint8Array($2);")
+    .replace(/const modbus_uint8_t \* const data\s*=/g, "const data =")
+    .replace(/&rx_buffer\[(\d+)\]/g, "rx_buffer.subarray($1)")
     .replace(/\(void\)/g, "")
-    .replace(/\b(?:uint(?:8|16|32)_t|int)\s+(\w+)(\s*=\s*[^;]+)?;/g, "let $1$2;"));
+    .replace(/&data\[([^\]]+)\]/g, "pointer(data, $1)")
+    .replace(/\b(?:const )?(?:modbus_uint8_t|uint16_t|uint32_t|int16_t|modbus_bool_t)\s+(\w+)(\s*=\s*[^;]+)?;/g, "let $1$2;"));
 }
 
 const decoded = definition("decode_entry_after_value");
 function numericDecoder(kind) {
   const name = "decode_" + kind.toLowerCase() + "_entry";
-  const start = decoded.indexOf("case REG_TYPE_" + kind + "_ARRAY:");
-  assert.ok(start >= 0 && decoded.slice(start, decoded.indexOf("break;", start)).includes(name + "("));
-  const fn = definition(name);
+  for (const suffix of ["", "_ARRAY"]) {
+    const start = decoded.indexOf("case REGISTER_TYPE_" + kind + suffix + ":");
+    assert.ok(start >= 0 && decoded.slice(start, decoded.indexOf("break;", start)).includes(name + "("));
+  }
+  const fn = mockBindings(definition(name));
   const code = fn.slice(fn.indexOf("{") + 1, fn.lastIndexOf("}"))
-    .replace("uint16_t i = 0U;", "").replace("int result = 0;", "").replace("return result;", "")
-    .replace(/\b(?:uint16_t|uint32_t|float) (\w+);/g, "let $1;")
-    .replace(new RegExp("g_mb_(min|max)_" + kind.toLowerCase() + "\\[entry->value_index\\]", "g"), "entry.$1_value")
-    .replace("(void)memcpy((unsigned char *)&decoded, (unsigned char *)&wire_bits, sizeof(decoded));",
+    .replace("int16_t result = 0;", "").replace("return result;", "")
+    .replace(/\b(?:const )?(?:uint16_t|uint32_t|modbus_float32_t) (\w+)(\s*=\s*[^;]+)?;/g, "let $1$2;")
+    .replace(/&data\[([^\]]+)\]/g, "pointer(data, $1)")
+    .replace(new RegExp("s_modbus_(minimum|maximum)_" + kind.toLowerCase() + "\\[entry->value_index\\]", "g"), "entry.$1_value")
+    .replace("(void)memmove((modbus_uint8_t *)&decoded, (const modbus_uint8_t *)&wire_bits, sizeof(decoded));",
       "view.setUint32(0, wire_bits, false); decoded = view.getFloat32(0, false);")
-    .replace(/\(void\)memcpy\(&after_value\[i \* sizeof\((\w+)\)\],\s*\(unsigned char \*\)&\1, sizeof\(\1\)\);/,
-      "dst[i] = $1;")
+    .replace(/\(void\)memmove\(&after_value\[element_index \* sizeof\((\w+)\)\],\s*\((?:const )?modbus_uint8_t \*\)&\1, sizeof\(\1\)\);/,
+      "dst[element_index] = $1;")
     // JavaScript bitwise operators produce signed 32-bit values.
-    .replace(/value32 = ([^;]+);/, "value32 = ($1) >>> 0;");
-  return new Function("data", "min_value", "max_value", "dst", `
-    const entry = {length: dst.length, min_value, max_value};
+    .replace(/\bvalue = (read_big_endian_32\([^;]+\));/, "value = ($1) >>> 0;");
+  return new Function("data", "lower", "upper", "dst", `
+    const {MODBUS_BITS_PER_BYTE, MODBUS_REGISTER_SIZE_BYTES, MODBUS_UINT32_SIZE_BYTES} = ${JSON.stringify(protocolConstants(parser))};
+    function pointer(data, offset) {
+      return new Proxy({}, {get: (_, key) => data[offset + Number(key)]});
+    }
+    ${jsFunction("read_big_endian_16", "data")}
+    ${jsFunction("read_big_endian_32", "data")}
+    const entry = {length: dst.length, minimum_value: lower, maximum_value: upper};
     const view = new DataView(new ArrayBuffer(4));
-    let i = 0, result = 0;
+    let result = 0;
     ${expressions(code)}
     return result;
   `);
@@ -75,7 +104,7 @@ function decode(values) {
   return decodeFloat(values.flatMap(bytes), -100, 100, new Float32Array(values.length));
 }
 
-test("numeric arrays share one generated pair of bounds across every element", () => {
+test("numeric arrays share bounds and default but keep RAM for every element", () => {
   const project = core.sampleProject();
   project.registers = ["uint16_t", "uint32_t", "float"].map((type, i) =>
     core.draftRow({name: "values_" + i, address: i * 6, type, length: 3,
@@ -83,12 +112,16 @@ test("numeric arrays share one generated pair of bounds across every element", (
   const result = core.inspectProject(project);
   assert.equal(result.errors.length, 0, JSON.stringify(result.errors));
   const map = core.generateModbusFiles(result.validated)["modbus_slave.c"];
-  for (const [i, row] of project.registers.entries()) {
-    for (const prefix of ["min", "max"]) {
-      const line = map.split("\n").find(s => s.includes("/* " + prefix + "_" + row.name + " */"));
-      assert.ok(line, row.name);
-      const values = line.trim().split(", /*")[0].split(", ").map(v => Number.parseFloat(v));
-      assert.deepEqual(values, Array(3).fill(prefix === "min" ? 1 : 9));
+  for (const row of project.registers) {
+    const type = row.type.replace(/_t$/, "");
+    const suffix = {uint16: "U", uint32: "UL", float: ".0f"}[type];
+    for (const field of ["min", "max", "default", "ram"]) {
+      const ram = field === "ram";
+      const size = ram ? 3 : 1;
+      const values = Array(size).fill(row[ram ? "default" : field] + suffix).join(", ");
+      const name = ram ? row.name : field + "_" + row.name;
+      const declaration = `static ${ram ? "" : "const "}${row.type === "float" ? "modbus_float32_t" : row.type} s_modbus_${field === "min" || field === "max" ? field + "imum" : field}_${type}[${size}]`;
+      assert.ok(map.includes(`${declaration} = {\n    ${values}, /* ${name} */\n};`), declaration);
     }
   }
 });
@@ -130,11 +163,13 @@ test("generated float decoder rejects positive, negative and signaling NaN encod
     assert.equal(decode([value]), -1, value.toString(16));
   }
 });
-test("generated float-array decoder rejects NaN in every element position", () => {
+test("generated float-array decoder rejects NaN and both infinities in every element position", () => {
   for (let i = 0; i < 3; i++) {
-    const values = [bits(-1), bits(0), bits(1)];
-    values[i] = 0x7fc00000;
-    assert.equal(decode(values), -1);
+    for (const invalid of [0x7fc00000, bits(Infinity), bits(-Infinity)]) {
+      const values = [bits(-1), bits(0), bits(1)];
+      values[i] = invalid;
+      assert.equal(decode(values), -1);
+    }
   }
 });
 test("generated float decoder retains range and infinity rejection", () => {
@@ -144,11 +179,11 @@ test("generated float decoder retains range and infinity rejection", () => {
 const sent = [];
 const echo = vm.runInNewContext(
   jsFunction("calculate_crc", "frame, length") + "\n" +
-  jsFunction("modbus_append_crc", "frame, len_without_crc") + "\n" +
-  jsFunction("modbus_send_frame", "slave_addr, frame, length") + "\n" +
-  jsFunction("modbus_send_echo_response", "slave_addr, rx_buf, len") +
+  jsFunction("modbus_append_crc", "frame, length_without_crc") + "\n" +
+  jsFunction("modbus_send_frame", "slave_address, frame, length") + "\n" +
+  jsFunction("modbus_send_echo_response", "slave_address, rx_buffer, length") +
   "\n({append: modbus_append_crc, reply: modbus_send_echo_response});",
-  {Uint8Array, MODBUS_MIN_FRAME_LENGTH: 8, ModbusPort_RequestSend(frame, length) { sent.push(Array.from(frame.slice(0, length))); }});
+  {...protocolConstants(parser), Uint8Array, MODBUS_MINIMUM_FRAME_LENGTH: 8, modbus_port_request_send(frame, length) { sent.push(Array.from(frame.slice(0, length))); }});
 function frame(length, addr = 1) {
   const data = Uint8Array.from({length}, (_, i) => i & 255);
   data.set([addr, 8, 0, 0]);
@@ -161,8 +196,20 @@ test("emitted CRC helper matches the known Modbus CRC check vector", () => {
   assert.equal(echo.append(data, 9), 11);
   assert.deepEqual(Array.from(data.slice(9)), [0x37, 0x4b]);
 });
+test("echo and string loops use the sizes of the fields they traverse", () => {
+  const sizes = protocolConstants(parser);
+  assert.equal(sizes.MODBUS_ADDRESS_SIZE_BYTES, 1);
+  assert.equal(sizes.MODBUS_CRC_SIZE_BYTES, 2);
+  const reply = definition("modbus_send_echo_response");
+  assert.match(reply, /if \(b_is_valid != MODBUS_FALSE\)\s*\{[^{}]*const uint16_t length_without_crc = \(uint16_t\)\(length - MODBUS_CRC_SIZE_BYTES\);/);
+  assert.match(reply, /for \(byte_index = MODBUS_ADDRESS_SIZE_BYTES;\s+byte_index < length_without_crc;\s+\+\+byte_index\)/);
+  assert.match(reply, /modbus_append_crc\(frame, length_without_crc\)/);
+  assert.match(definition("append_read_entry"),
+    /for \(element_index = 0U;\s+element_index < p_entry->length;\s+element_index = \(uint16_t\)\(element_index \+ MODBUS_REGISTER_SIZE_BYTES\)\)/);
+});
+
 test("diagnostic echo preserves frame length and data including at buffer boundaries", () => {
-  for (const length of [8, 12, 254, 256]) {
+  for (const length of [8, 9, 12, 254, 255, 256]) {
     sent.length = 0;
     const data = frame(length);
     echo.reply(data[0], data, length);
@@ -192,31 +239,31 @@ test("diagnostic echo rejects null, short and oversized frames", () => {
   assert.deepEqual(sent, []);
 });
 
-const parseDefinition = definition("modbus_parse_and_reply");
-const maxFrameLength = /^#define MODBUS_MAX_FRAME_LENGTH\s+\((\d+)U\)$/m.exec(parser);
+const parseDefinition = mockBindings(definition("modbus_parse_and_reply"));
+const maxFrameLength = /^#define MODBUS_MAXIMUM_FRAME_LENGTH\s+\((\d+)U\)$/m.exec(parser);
 assert.ok(maxFrameLength, "Missing private parser frame limit");
 assert.equal(Number(maxFrameLength[1]), 256);
-assert.doesNotMatch(core.generateModbusFiles(inspection.validated)["modbus_parser.h"], /MODBUS_MAX_FRAME_LENGTH/);
+assert.doesNotMatch(core.generateModbusFiles(inspection.validated)["modbus_parser.h"], /MODBUS_MAXIMUM_FRAME_LENGTH/);
 const validationPrefix = expressions(parseDefinition.slice(
-  parseDefinition.indexOf("{") + 1, parseDefinition.indexOf("if (valid_frame != 0)")))
+  parseDefinition.indexOf("{") + 1, parseDefinition.indexOf("if (b_is_frame_valid != MODBUS_FALSE)")))
   .replace(/\bfunction\b/g, "function_code")
-  .replace(/const uint8_t\s*\*data\s*=\s*null;/g, "let data = null;")
-  .replace(/\b(?:uint(?:8|16|32)_t|int)\s+(\w+)(\s*=\s*[^;]+)?;/g, "let $1$2;");
-// Return the internal valid_frame flag for the prefix, not the void API result.
+  .replace(/const modbus_uint8_t\s*\*data\s*=\s*null;/g, "let data = null;")
+  .replace(/\b(?:modbus_uint8_t|uint16_t|uint32_t|int16_t|modbus_bool_t)\s+(\w+)(\s*=\s*[^;]+)?;/g, "let $1$2;");
+// Return the internal b_is_frame_valid flag from the validation prefix.
 function addressGate(accept, crcResult = 1) {
   const calls = {addresses: [], crc: 0, exceptions: []};
   const events = [];
-  const parse = new Function("rx_buf", "len", "modbus_user_accept_slave_address",
+  const parse = new Function("rx_buffer", "length", "modbus_user_accept_slave_address",
     "modbus_validate_crc", "modbus_send_exception_response",
-    "MODBUS_MIN_FRAME_LENGTH", "MODBUS_MAX_FRAME_LENGTH", "MODBUS_EXC_ILLEGAL_DATA_VALUE",
-    validationPrefix + "\nreturn valid_frame;");
+    "MODBUS_MINIMUM_FRAME_LENGTH", "MODBUS_MAXIMUM_FRAME_LENGTH", "MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE",
+    validationPrefix + "\nreturn b_is_frame_valid;");
   return {
     calls,
     events,
     parse(data, length) {
       return parse(data, length,
         address => { calls.addresses.push(address); events.push(["address", address]); return accept(address); },
-        (_data, len) => { calls.crc++; events.push(["crc", len]); return crcResult; },
+        (_data, length) => { calls.crc++; events.push(["crc", length]); return crcResult; },
         (...args) => { calls.exceptions.push(args); events.push(["exception", ...args]); }, 8, Number(maxFrameLength[1]), 3);
     }
   };
@@ -281,44 +328,44 @@ test("address policy changes take effect on the next request without registratio
 const parserConstants = Object.fromEntries([...parser.matchAll(
   /^#define\s+(\w+)\s+\((0x[\da-f]+|\d+)(?:UL|U)\)/gmi
 )].map(match => [match[1], Number(match[2])]));
-function parserFixture(writeResult = 0, readResult = 0) {
+function parserFixture(writeResult = 0) {
   const calls = {writes: [], notifications: [], sent: [], order: [], addresses: []};
   const reads = [];
   const functions = [
-    ["process_read_request", "slave_addr, rx_buf, len"],
-    ["process_single_write_request", "slave_addr, rx_buf, len"],
-    ["process_multi_write_request", "slave_addr, rx_buf, len"],
+    ["process_read_request", "slave_address, rx_buffer, length"],
+    ["process_single_write_request", "slave_address, rx_buffer, length"],
+    ["apply_multiple_write", "slave_address, start_address, register_count, data"],
+    ["process_multiple_write_request", "slave_address, rx_buffer, length"],
     ["calculate_crc", "frame, length"],
-    ["modbus_parse_and_reply", "rx_buf, len"],
+    ["modbus_parse_and_reply", "rx_buffer, length"],
     ["modbus_validate_crc", "frame, length"],
-    ["modbus_append_crc", "frame, len_without_crc"],
-    ["modbus_send_frame", "slave_addr, frame, length"],
-    ["modbus_send_write_multi_ack", "slave_addr, start_addr, num_regs"],
-    ["modbus_send_write_single_ack", "slave_addr, addr, value"],
-    ["modbus_send_exception_response", "slave_addr, function_code, exception_code"]
+    ["modbus_append_crc", "frame, length_without_crc"],
+    ["modbus_send_frame", "slave_address, frame, length"],
+    ["modbus_send_write_multiple_ack", "slave_address, start_address, register_count"],
+    ["modbus_send_write_single_ack", "slave_address, address, value"],
+    ["modbus_send_exception_response", "slave_address, function_code, exception_code"]
   ];
   const port = vm.runInNewContext(
     functions.map(([name, args]) => jsFunction(name, args)).join("\n") +
     "\n({parse: modbus_parse_and_reply});", {
       ...parserConstants, Uint8Array,
-      handle_modbus_read(address, start, quantity) {
+      read_modbus_registers(address, start, quantity) {
         reads.push({address, start, quantity});
-        return readResult;
       },
       modbus_user_accept_slave_address(address) {
         calls.addresses.push(address);
         return address === 0 || address === 1 ? 1 : 0;
       },
-      handle_modbus_multi_write(start, quantity, data) {
+      write_multiple_modbus_registers(start, quantity, data) {
         calls.writes.push({start, quantity, data: Array.from(data.slice(0, quantity * 2))});
         calls.order.push("write");
         return writeResult;
       },
-      modbus_reg_update_notify_master_write(start, quantity) {
+      modbus_register_update_notify_master_write(start, quantity) {
         calls.notifications.push([start, quantity]);
         calls.order.push("notify");
       },
-      ModbusPort_RequestSend(data, length) {
+      modbus_port_request_send(data, length) {
         calls.sent.push(Array.from(data.slice(0, length)));
         calls.order.push("send");
       }
@@ -525,11 +572,11 @@ test("0x06 retains silent application and notification for valid broadcasts", ()
   assert.deepEqual(f.calls.order, ["write", "notify"]);
 });
 
-test("0x03 and 0x06 retain handler errors after valid fixed-length requests", () => {
-  const read = parserFixture(0, -1);
+test("0x03 delegates its response and 0x06 retains handler errors after valid requests", () => {
+  const read = parserFixture();
   read.parse(fixedRequest(3));
   assert.deepEqual(read.reads, [{address: 1, start: 16, quantity: 1}]);
-  assert.deepEqual(read.calls.sent[0].slice(0, 3), [1, 0x83, 2]);
+  assert.deepEqual(read.calls.sent, []); // The mocked read handler owns the response.
   const write = parserFixture(6);
   write.parse(fixedRequest(6));
   assert.equal(write.calls.writes.length, 1);

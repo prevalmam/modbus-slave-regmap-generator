@@ -37,6 +37,7 @@ function parseHtmlDraft(text: string): EditorHtmlDraft | null {
   if (!textFields(config, ["nvmSize"]) || Object.keys(config).length !== 1 ||
       !isList(lengthDefs) || !lengthDefs.every(row => textFields(row, ["name", "length"])) ||
       !isList(enums) || !isList(registers)) throw Error(invalid);
+  value.project.userDictionary = decodeUserWords(value.project.userDictionary, invalid);
   const groups = value.project.resetGroupDefs ?? [];
   if (!isList(groups) || !groups.every(group => textFields(group, ["id", "label"]))) throw Error(invalid);
   value.project.resetGroupDefs = groups;

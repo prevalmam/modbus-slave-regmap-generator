@@ -26,6 +26,26 @@ function $(id: string, type = HTMLElement): HTMLElement {
   return element;
 }
 
+function showTypePreview(input: HTMLInputElement, suffix: "_t" | "_bits_t" | "_after_t") {
+  const preview = $(input.id.replace(/-id$/, "-type-preview"));
+  const id = input.value.trim();
+  const duplicate = id.endsWith("_t") || (suffix !== "_t" && id.endsWith(suffix.slice(0, -2)));
+  preview.classList.toggle("suffix-warning", duplicate);
+  preview.hidden = !id;
+  if (!id) {
+    preview.replaceChildren();
+    return;
+  }
+  const type = document.createElement("code");
+  type.textContent = suffix === "_after_t" ? groupAfterType(id) : publicTypeName(id, suffix);
+  preview.replaceChildren("生成型名　", type);
+  if (duplicate) {
+    const ending = document.createElement("code");
+    ending.textContent = suffix;
+    preview.append("　注意　末尾の ", ending, " は自動で付きます。");
+  }
+}
+
 function rowIndex(element: HTMLElement): number | null {
   const index = element.closest("tr")?.dataset.index;
   return index === undefined ? null : unsigned(index);
@@ -378,8 +398,73 @@ function renderGroupValidationDefs() {
   }).join("") || '<tr><td colspan="4" class="empty">登録済みのグループ検証はありません。</td></tr>';
 }
 
+function renderWordList() {
+  $("word-list").innerHTML = (project.userDictionary ?? []).map((entry, i) =>
+    `<tr><td data-column-type="identifier" data-ui-role="id"><button type="button" class="plain small"
+      data-ui-type="dictionary-edit" data-word-index="${i}" aria-label="${escapeHtml(entry.word)} を編集">${escapeHtml(entry.word)}</button></td>
+      <td class="dictionary-variants" data-column-type="identifier" data-ui-role="id">${entry.variants.map(v => "<span>" + escapeHtml(v) + "</span>").join("")}</td>
+      <td data-column-type="text">${escapeHtml(entry.japanese)}${entry.fullName !== entry.word ? "<small>" + escapeHtml(entry.fullName) + "</small>" : ""}</td>
+      <td data-column-type="category">${escapeHtml(entry.kind)}</td></tr>`).join("");
+  editWord();
+}
+
+const wordInput = (id: string) => $("word-" + id, HTMLInputElement);
+let wordIndex = -1;
+function editWord(index = -1) {
+  wordIndex = index;
+  const entry = project.userDictionary?.[index];
+  wordInput("key").value = entry?.word ?? "";
+  wordInput("variants").value = entry?.variants.join(" ") ?? "";
+  wordInput("meaning").value = entry?.japanese ?? "";
+  wordInput("full").value = entry?.fullName ?? "";
+  wordInput("kind").value = entry?.kind ?? "";
+  $("word-submit").textContent = entry ? "更新" : "登録";
+  $("word-remove").hidden = $("word-cancel").hidden = !entry;
+  $("word-message").textContent = "";
+}
+
+function commitWords(words: UserWord[]) {
+  const errors: string[] = [];
+  userWords(words, text => errors.push(text));
+  if (errors.length) {
+    $("word-message").textContent = errors.join("　");
+    return;
+  }
+  project.userDictionary = words;
+  renderWordList();
+  recordEdit();
+  wordInput("key").focus();
+}
+
+$("word-list").addEventListener("click", event => {
+  const button = (event.target as Element).closest<HTMLButtonElement>("button[data-word-index]");
+  if (button) {
+    editWord(Number(button.dataset.wordIndex));
+    wordInput("key").focus();
+  }
+});
+$("word-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const word = wordInput("key").value.trim();
+  const words = [...(project.userDictionary ?? [])];
+  const entry = {word, variants: wordInput("variants").value.trim().split(/[\s,、]+/).filter(Boolean),
+    japanese: wordInput("meaning").value.trim(), fullName: wordInput("full").value.trim() || word,
+    kind: wordInput("kind").value.trim() || "一般語"};
+  if (wordIndex < 0) words.push(entry);
+  else words[wordIndex] = entry;
+  commitWords(words);
+});
+$("word-cancel").addEventListener("click", () => editWord());
+$("word-remove").addEventListener("click", () => {
+  const words = project.userDictionary ?? [];
+  if (words[wordIndex] && confirmDelete("ユーザー辞書", words[wordIndex].word)) {
+    commitWords(words.filter((_, i) => i !== wordIndex));
+  }
+});
+
 function replaceProject(next: DraftProject, name: string, enumForm: EnumFormDraft | null = null, bitsetForm: BitsetFormDraft | null = null) {
   project = next;
+  renderWordList();
   setDetailReturn(null);
   sourceName = name;
   configInputs.nvmSize.value = project.config.nvmSize;
@@ -973,8 +1058,10 @@ const groupValidationId = $("group-validation-id", HTMLInputElement);
 const groupValidationLabel = $("group-validation-label", HTMLInputElement);
 const groupValidationError = $("group-validation-error");
 
+groupValidationId.addEventListener("input", () => showTypePreview(groupValidationId, "_after_t"));
 $("add-group-validation").addEventListener("click", () => {
   groupValidationForm.reset();
+  showTypePreview(groupValidationId, "_after_t");
   groupValidationError.hidden = true;
   groupValidationDialog.showModal();
 });
@@ -1030,6 +1117,7 @@ document.querySelectorAll("[data-close]").forEach(button => {
   button.addEventListener("click", () => button.closest("dialog")?.close());
 });
 initializeHtmlSave();
+if (location.hash === "#dictionary") showEditorTab("dictionary");
 void document.fonts.ready.then(fitRegisterTextColumns);
 
 const registerDragThreshold = 6;

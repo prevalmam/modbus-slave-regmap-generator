@@ -107,7 +107,7 @@ test("unregistered enum and bitset edits are reported and block output", t => {
 test("warnings remain visible while valid definitions can generate", t => {
   const directory = temporary(t), filename = path.join(directory, "warning.html");
   fs.writeFileSync(filename, fixture(d => {
-    d.project.registers.push(plain(core.draftRow({name: "unaligned", type: "uint32_t", address: 200, nvmOffset: 17})));
+    d.project.registers.push(plain(core.draftRow({name: "device_value", type: "uint32_t", address: 200, nvmOffset: 17})));
   }));
   const {status, report} = run(directory, ["warning.html", "--out-dir", "generated"]);
   assert.equal(status, 0);
