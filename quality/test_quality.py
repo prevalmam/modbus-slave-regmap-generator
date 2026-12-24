@@ -1095,9 +1095,10 @@ int probe(char *data, int (*cb)(void), void (*notify)(void)) {
         from library_policy import load_library_policy
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
+            # MinGW's <stdint.h> already declares size_t via <corecrt.h>.
             (root / "probe.c").write_text(
                 '#include <stdint.h>\n'
-                'typedef enum { TEST } size_t;\n'
+                'typedef enum { TEST } sig_atomic_t;\n'
                 'static int _value;\n'
                 'void get_size(uint16_t value) { int _bad = value; }\n', encoding="utf-8")
             hits = check_bitfields("clang", root, ["probe.c"], ["probe.c"], load_rule(),
