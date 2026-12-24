@@ -105,9 +105,18 @@ class BooleanChecks:
             fields = [c for c in children if c.get("kind") == "FieldDecl"]
             self.records[node["id"]] = fields
             self.fields(name, fields, paths, report)
-        elif kind == "TypedefDecl" and children and name in PACKERS | {"modbus_write_plan_t"}:
-            tag = children[0].get("ownedTagDecl", {}).get("id")
-            self.fields(name, self.records.get(tag, ()), paths, report)
+        elif kind == "TypedefDecl" and name in PACKERS | {"modbus_write_plan_t"}:
+            # Clang 22 moved the owned tag from ElaboratedType to RecordType.
+            # Only follow the type defined by this typedef, never a nested type.
+            child = children[0] if children else {}
+            tag = None
+            if child.get("kind") == "ElaboratedType":
+                tag = child.get("ownedTagDecl", {}).get("id")
+            elif child.get("kind") == "RecordType" and child.get("isTagOwned"):
+                tag = child.get("decl", {}).get("id")
+            if tag not in self.records:
+                raise ValueError(f"BARR-C 5.6.a/5.6.b: cannot resolve Clang record for {name}")
+            self.fields(name, self.records[tag], paths, report)
         elif kind == "TranslationUnitDecl":
             for child in children:
                 if child.get("kind") == "VarDecl" and child.get("name") in ("s_nvm_dirty", "s_b_is_nvm_dirty", "sb_is_nvm_pending"):

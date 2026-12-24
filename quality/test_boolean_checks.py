@@ -22,6 +22,35 @@ typedef modbus_uint8_t modbus_bool_t;
 """
 
 
+class BooleanRecordTests(unittest.TestCase):
+    def inspect(self, name, children):
+        targets = {}
+        checks = boolean_checks.BooleanChecks(targets, HERE, [], [])
+        checks.unit()
+        fields = [{"kind":"FieldDecl", "name":"value"},
+                  {"kind":"FieldDecl", "name":"b_is_valid", "type":{"qualType":"modbus_bool_t"},
+                   "loc":{"path":MAP, "offset":20}}]
+        checks.observe({"id":"pack", "completeDefinition":True}, "RecordDecl", fields, {MAP}, {}, self.fail)
+        checks.observe({"name":name}, "TypedefDecl", children, {MAP}, {}, self.fail)
+        return targets["5.6.a"], checks.pack_flags
+
+    def test_owned_record_in_both_clang_ast_formats(self):
+        record = {"kind":"RecordDecl", "id":"pack"}
+        for child in [{"kind":"ElaboratedType", "ownedTagDecl":record},
+                      {"kind":"RecordType", "isTagOwned":True, "decl":record}]:
+            with self.subTest(kind=child["kind"]):
+                self.assertEqual(self.inspect("bit_pack_16_t", [child]), (1, {"bit_pack_16_t":1}))
+
+    def test_missing_record_cannot_silently_skip_flag_checks(self):
+        for children in [[], [{"kind":"ElaboratedType"}],
+                         [{"kind":"RecordType", "isTagOwned":True, "decl":{"id":"missing"}}],
+                         [{"kind":"RecordType", "decl":{"id":"pack"}}]]:
+            with self.subTest(children=children):
+                self.assertEqual(self.inspect("user_t", children), (0, {}))
+                with self.assertRaisesRegex(ValueError, "modbus_write_plan_t"):
+                    self.inspect("modbus_write_plan_t", children)
+
+
 @unittest.skipUnless(shutil.which("clang"), "Clang required")
 class BooleanChecksTests(unittest.TestCase):
     def inspect(self, code, header=TYPES):
