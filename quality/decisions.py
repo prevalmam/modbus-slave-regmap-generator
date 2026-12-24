@@ -4,6 +4,9 @@ import re
 from functools import cache
 from os.path import commonprefix
 from cases import HERE, read
+import line_width
+import parentheses
+import casts
 
 
 @cache
@@ -73,7 +76,7 @@ def api_prefix_evidence(folder, manifest):
     source = (folder / "modbus_slave.c").read_text(encoding="utf-8")
     lines = source.splitlines()
     for i, line in enumerate(lines):
-        match = re.match(r"^(\w+ (\w+))\(", line)
+        match = re.match(r"^(\w+ (\w+)) \(", line)
         if not match or public.get(match[2]) != match[1]:
             continue
         end = i
@@ -146,9 +149,9 @@ def register_index_matches(folder, hit, manifest, item):
     if len(rows) != manifest.get("register_count"):
         return False
     indices = [i for i, row in enumerate(rows) if row["type"] != "reserved"
-               and item["name"] == "MODBUS_IDX_" + row["name"]]
+               and item["name"] == "MODBUS_INDEX_" + row["name"].upper()]
     lines = (folder / header).read_text(encoding="utf-8").splitlines()
-    return (len(indices) == 1 and item["expression"] == f"({indices[0]})"
+    return (len(indices) == 1 and item["expression"] == f"({indices[0]}U)"
             and 1 <= hit["line"] <= len(lines) and lines[hit["line"] - 1] == hit["source"])
 
 
@@ -166,11 +169,13 @@ def parameter_literal(kind, value):
     return str(number) + ("U" if kind == "uint16_t" else "UL")
 
 
-def parameter_table_matches(folder, hit, manifest):
+def parameter_table_matches(folder, hit, manifest, legacy=False):
     """Match a file-local numeric table, including every value and register in storage order."""
     if folder is None or hit["file"] != "modbus_slave.c" or hit["file"] not in manifest["files"]:
         return False
-    decl = re.fullmatch(r"static const (uint16_t|uint32_t|modbus_float32_t) (g_mb_(min|max|default)_(\w+))\[(\d+)\] = \{",
+    prefix = "(?:g_mb|s_modbus)" if legacy else "s_modbus"
+    decl = re.fullmatch(r"static const (uint16_t|uint32_t|modbus_float32_t) (" + prefix +
+                        r"_(minimum|maximum|default)_(\w+))\[(\d+)\] = \{",
                         hit["source"])
     if not decl or decl.start(2) + 1 != hit.get("column"):
         return False
@@ -185,7 +190,7 @@ def parameter_table_matches(folder, hit, manifest):
     lengths = {entry["name"]: entry["length"] for entry in project["lengthDefs"]}
     if len(lengths) != len(project["lengthDefs"]):
         return False
-    field = decl[3]
+    field = {"minimum": "min", "maximum": "max"}.get(decl[3], decl[3])
     try:
         # Scalar entries precede arrays, with the original order within each group.
         sizes = [int(lengths.get(row["length"], row["length"])) for row in members]
@@ -202,12 +207,17 @@ def parameter_table_matches(folder, hit, manifest):
     return start >= 0 and lines[start:start + len(expected)] == expected
 
 
-def register_table_matches(folder, hit, manifest):
+def register_table_matches(folder, hit, manifest, legacy=False):
     """Accept only the internal, non-persistent table read solely during initialisation."""
     header = "modbus_reg_map_slave_internal.h"
-    declaration = "static const reg_table_entry_t g_reg_table_slave[MODBUS_REG_TABLE_COUNT] = {"
-    if (folder is None or hit["file"] != "modbus_slave.c" or hit["source"] != declaration
-            or hit.get("column") != declaration.index("g_reg_table_slave") + 1
+    name = "g_reg_table_slave" if legacy and "g_reg_table_slave[" in hit["source"] else "s_register_table_slave"
+    declaration = "static const register_table_entry_t " + name + "[MODBUS_REGISTER_TABLE_COUNT] = {"
+    lines = [declaration] if legacy and hit["source"] == declaration else [
+        "static const register_table_entry_t " + name + "[",
+        "    MODBUS_REGISTER_TABLE_COUNT]", "    = {",
+    ]
+    if (folder is None or hit["file"] != "modbus_slave.c" or hit["source"] != lines[0]
+            or hit.get("column") != declaration.index(name) + 1
             or not {header, hit["file"]}.issubset(manifest["files"])):
         return False
     project = read(folder / "input.json")
@@ -216,16 +226,16 @@ def register_table_matches(folder, hit, manifest):
         return False
     source = (folder / hit["file"]).read_text(encoding="utf-8")
     definitions = (folder / header).read_text(encoding="utf-8").splitlines()
-    if (definitions.count(f"#define MODBUS_REG_TABLE_COUNT ({len(rows)}U)") != 1
-            or len(re.findall(r"\bg_reg_table_slave\b", source)) != 2
-            or not re.search(r"void modbus_reg_load_defaults\(void\)\s*\{[^}]*"
-                             r"reset_entry\(&g_reg_table_slave\[i\]\);", source)):
+    if (definitions.count(f"#define MODBUS_REGISTER_TABLE_COUNT ({len(rows)}U)") != 1
+            or len(re.findall(r"\b" + name + r"\b", source)) != 2
+            or not re.search(r"void modbus_register_load_defaults \(void\)\s*\{[^}]*"
+                             r"reset_entry\(&" + name + r"\[(?:register_table_index|i)\]\);", source)):
         return False
 
     lengths = {item["name"]: str(item["length"]) for item in project["lengthDefs"]}
     if len(lengths) != len(project["lengthDefs"]):
         return False
-    expected = [declaration]
+    expected = list(lines)
     labels = {"uint16_t": "UINT16", "uint32_t": "UINT32", "float": "FLOAT", "string": "STRING"}
     seen_array = set()
     for i, row in enumerate(rows):
@@ -241,20 +251,29 @@ def register_table_matches(folder, hit, manifest):
         size = f"sizeof({ctype})"
         if array or kind == "string":
             size += " * " + (length if length in lengths else count + "U")
-        prefix = "MB_P" if array and kind in seen_array else "MB_I"
+        prefix = "MODBUS_P" if array and kind in seen_array else "MODBUS_I"
         if array:
             seen_array.add(kind)
-        slot = f"{prefix}{i}_{row['name']}"
-        label = "REG_TYPE_" + labels[kind] + ("_ARRAY" if array else "")
-        expected.extend(["    {", "        0,", f"        {size},", f"        {slot},",
-                         f"        {label},", f"        {count},", "        ACCESS_INTERNAL,", "    },"])
+        slot = f"{prefix}{i}_{row['name'].upper()}"
+        label = "REGISTER_TYPE_" + labels[kind] + ("_ARRAY" if array else "")
+        expected.extend(["    {", "        0U,", f"        {size},", f"        {slot},",
+                         f"        {label},", f"        {count}U,", "        ACCESS_INTERNAL,", "    },"])
     expected.append("};")
     start = hit["line"] - 1
     return start >= 0 and source.splitlines()[start:start + len(expected)] == expected
 
 
-def decide(hit, manifest, rules, version, api_prefixes=None, folder=None):
+def decide(hit, manifest, rules, version, api_prefixes=None, folder=None, legacy_storage=False):
     diag = hit["diagnostic"]
+    if hit.get("custom") == casts.RULE:
+        return casts.decide_cast(hit, rules.get(casts.RULE, []))
+    if diag == parentheses.CHAIN and hit.get("custom") == "BARR-C 1.4.b":
+        return parentheses.decide_chain(rules.get("BARR-C 1.4.b", []))
+    if diag == "barr-c-1.4.a" and hit.get("custom") == "BARR-C 1.4.a":
+        check = "MISRA 12.1 / Clang" if hit.get("evidence") == "misra-c2012-12.1" else "Clang"
+        return "FAIL", f"BARR-C 1.4.a  異なる優先順位の二項演算 ({check})"
+    if diag == line_width.DIAGNOSTIC and hit.get("custom") == line_width.RULE:
+        return line_width.decide_line(hit, rules.get(line_width.RULE, []))
     if diag == "identifier-similarity" and hit.get("custom") == "NAME-004":
         return "REVIEW", hit["custom"]
     if diag == "comment-code-review" and hit.get("custom") == "COMMENT-001":
@@ -301,15 +320,15 @@ def decide(hit, manifest, rules, version, api_prefixes=None, folder=None):
                     evidence.update(macro_type="register_index", diagnostic="unused_macro")
             elif item["macro_type"] == "public_size":
                 evidence.update(macro_type="public_size", diagnostic="unused_macro")
-            elif (item["macro_type"] == "busy_callback_constant" and macro[1] == "MB_TRUE"
-                  and macro[2] == "((MB_BOOL)1U)" and hit["file"] == "modbus_reg_busy_slave.h"
+            elif (item["macro_type"] == "busy_callback_constant" and macro[1] == "MODBUS_TRUE"
+                  and macro[2] == "((modbus_bool_t)1U)" and hit["file"] == "modbus_reg_busy_slave.h"
                   and any(h["header"] == hit["file"] and re.fullmatch(r"modbus_user_is_busy_\w+", h["name"])
                           for h in manifest["integration_hooks"])):
-                evidence.update(macro_type="busy_callback_constant", macro_name="MB_TRUE",
+                evidence.update(macro_type="busy_callback_constant", macro_name="MODBUS_TRUE",
                                 busy_callback_declared=True, diagnostic="unused_macro")
-    elif rule == "8.9" and parameter_table_matches(folder, hit, manifest):
+    elif rule == "8.9" and parameter_table_matches(folder, hit, manifest, legacy_storage):
         evidence.update(object_role="numeric_parameter_table", diagnostic="single_function_reference")
-    elif rule == "8.9" and register_table_matches(folder, hit, manifest):
+    elif rule == "8.9" and register_table_matches(folder, hit, manifest, legacy_storage):
         evidence.update(object_role="register_table", diagnostic="single_function_reference")
     elif (rule == "5.2" and hit.get("file") == "modbus_slave.c" and source == "{"
           and hit.get("column") == 1 and hit.get("line") in (api_prefixes or {})):

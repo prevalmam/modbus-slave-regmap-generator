@@ -13,7 +13,11 @@
   },
   "files": [
     "src/editor/model.ts",
+    "src/editor/dictionary.ts",
     "src/editor/generator-templates.ts",
+    "src/editor/line-width.ts",
+    "src/editor/slave-includes.ts",
+    "src/editor/slave-sections.ts",
     "src/editor/generator.ts",
     "src/editor/nvm-generator.ts",
     "src/editor/output.ts",

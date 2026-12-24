@@ -1,10 +1,15 @@
 """Recognize common C statements in comments, without parsing prose as C."""
-from bisect import bisect_right
 from pathlib import Path
 import re
 
 from cases import HERE, read
+from octal import logical_source
 from preprocessor import LEX, NAME
+
+RULES = ("2.1.b",)
+RULE = "BARR-C 2.1.b"
+FORBIDDEN = re.compile(r"/\*|//|\\")
+SPLICE = re.compile(r"(?:\\|\?\?/)\n")
 
 
 def load_comment_rule():
@@ -50,29 +55,42 @@ def classify(body):
     return None
 
 
-def check_comments(work, files, rule):
+def forbidden_positions(raw, physical, start, body):
+    # The opening and closing delimiters are outside the body. Capture even
+    # a splice immediately after the opener or just before the closing star.
+    left = physical(start - 1) + 1
+    right = physical(start + len(body))
+    positions = [(m.start(), "\\") for m in SPLICE.finditer(raw, left, right)]
+    positions.extend((physical(start + m.start()), m[0]) for m in FORBIDDEN.finditer(body))
+    return sorted(positions)
+
+
+def check_comments(work, files, rule, comment_targets=None):
     issues = []
     for name in files:
         raw = (work / name).read_text(encoding="utf-8-sig")
-        # Logical lines for tokenization, physical locations for the report.
-        parts = re.split(r"(?:\\|\?\?/)\n", raw)
-        offsets = []
-        end = 0
-        for part in parts[:-1]:
-            end += len(part)
-            offsets.append(end)
-        code = "".join(parts)
+        code, physical = logical_source(raw)
         for match in LEX.finditer(code):
             token = match[0]
             if not token.startswith("/"):
                 continue
-            level = classify(token[2:-2] if token.startswith("/*") else token[2:])
+            body = token[2:-2] if token.startswith("/*") else token[2:]
+            if comment_targets is not None:
+                comment_targets["2.1.b"] += 1
+                for pos, symbol in forbidden_positions(raw, physical, match.start() + 2, body):
+                    left = raw.rfind("\n", 0, pos) + 1
+                    right = raw.find("\n", pos)
+                    issues.append(dict(diagnostic="barr-c-2.1.b", custom=RULE,
+                                       file=Path(name).name, line=1 + raw.count("\n", 0, pos),
+                                       column=pos - left + 1, severity="error",
+                                       source=raw[left:right if right >= 0 else len(raw)].strip(),
+                                       message=f"コメント本文に {symbol} は使用できません"))
+            level = classify(body)
             if level is None:
                 continue
-            start = match.start()
-            spliced = bisect_right(offsets, start)
-            line = 1 + code.count("\n", 0, start) + spliced
-            line_start = max(code.rfind("\n", 0, start) + 1, offsets[spliced - 1] if spliced else 0)
+            start = physical(match.start())
+            line = 1 + raw.count("\n", 0, start)
+            line_start = raw.rfind("\n", 0, start) + 1
             review = level == "warning"
             issues.append(dict(diagnostic="comment-code-review" if review else rule["check"],
                                custom=rule["id"], severity="warning" if review else rule["severity"],

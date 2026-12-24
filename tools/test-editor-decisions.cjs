@@ -22,7 +22,7 @@ test("the standalone editor carries the template's decision catalog independentl
   });
   const ids = new Set();
   const rules = new Set();
-  for (const rule of data.rules) {
+  for (const rule of [...data.rules, ...data.barr_rules]) {
     assert(!rules.has(rule.rule));
     rules.add(rule.rule);
     assert.ok(Object.hasOwn(data.categories, rule.category));
@@ -42,8 +42,8 @@ test("the standalone editor carries the template's decision catalog independentl
   }
 });
 
-function casesFor(number) {
-  return data.rules.find(r => r.rule === number).scenarios
+function casesFor(number, rules = data.rules) {
+  return rules.find(r => r.rule === number).scenarios
     .map(s => [s.given.facts, s.when.facts, s.then.decision]);
 }
 
@@ -55,7 +55,7 @@ test("2.5 distinguishes sizes, the BUSY contract, register indices and internal 
   assert.deepEqual(casesFor("2.5"), [
     [{macro_type: "public_size"}, {analysis_scope: "generated_only", diagnostic: "unused_macro"}, "accepted"],
     [{macro_type: "public_size"}, unused, "accepted"],
-    [{macro_type: "busy_callback_constant", macro_name: "MB_TRUE", busy_callback_declared: true},
+    [{macro_type: "busy_callback_constant", macro_name: "MODBUS_TRUE", busy_callback_declared: true},
       {analysis_scope: "generated_only", diagnostic: "unused_macro"}, "accepted"],
     [{macro_type: "register_index"}, {analysis_scope: "generated_only", diagnostic: "unused_macro"}, "accepted"],
     [{macro_type: "internal"}, unused, "action_required"]
@@ -72,11 +72,50 @@ test("2.7 accepts only explicit non-use for an interface shared across configura
   ]);
 });
 
-test("conditional policies require one matching, complete acceptance BDD in either catalog", () => {
+test("BARR-C 1.2.a limits acceptance to individual lines with indivisible content", () => {
+  assert.deepEqual(casesFor("1.2.a", data.barr_rules), [
+    [{line_form: "long_operand"}, {over_80: true}, "accepted"],
+    [{line_form: "long_declarator"}, {over_80: true}, "accepted"],
+    [{line_form: "long_macro"}, {over_80: true}, "accepted"],
+    [{line_form: "line_too_long"}, {over_80: true}, "action_required"]
+  ]);
+});
+
+test("BARR-C 1.4.b only accepts intermediate results in same-operator chains", () => {
+  const rule = data.barr_rules.find(r => r.rule === "1.4.b");
+  assert.deepEqual(rule.scenarios.filter(s => s.then.decision === "accepted").map(s => s.id), ["logical_chain"]);
+  assert.deepEqual(casesFor("1.4.b", data.barr_rules), [
+    [{same_logical_operator: true}, {intermediate_parentheses: false}, "accepted"],
+    [{same_logical_operator: false}, {intermediate_parentheses: false}, "action_required"],
+    [{operand_requires_parentheses: true}, {operand_parentheses: false}, "action_required"]
+  ]);
+});
+
+test("BARR-C 1.6.a has exactly four shared cast rationales and flags missing comments", () => {
+  const rule = data.barr_rules.find(r => r.rule === "1.6.a");
+  const accepted = ["widening", "masked", "discard", "constant"];
+  assert.deepEqual(rule.scenarios.filter(s => s.then.decision === "accepted").map(s => s.id), accepted);
+  assert.deepEqual(casesFor("1.6.a", data.barr_rules), [
+    ...accepted.map(cast_form => [{cast_form}, {value_verified: true}, "accepted"]),
+    [{cast_form: "other"}, {reason_comment: false}, "action_required"]
+  ]);
+  for (const scenario of rule.scenarios) assert.ok(scenario.then.reason.trim());
+});
+
+test("BARR-C 7.1.g accepts identifying numbers and rejects redundant declared properties", () => {
+  assert.deepEqual(casesFor("7.1.g", data.barr_rules), [
+    [{meaning: "identifier"}, {distinguishes_target: true}, "accepted"],
+    [{meaning: "storage_type"}, {distinguishes_target: true}, "accepted"],
+    [{meaning: "declared_property"}, {distinguishes_target: false}, "action_required"]
+  ]);
+});
+
+test("conditional policies require one matching, complete acceptance BDD within each rule family", () => {
   const {checkDecisionCoverage} = require("./check-decision-coverage.cjs");
   const html = fs.readFileSync(path.join(__dirname, "../modbus-regmap-editor.html"), "utf8");
   const ids = checkDecisionCoverage(html);
-  assert.ok(ids.includes("2.7") && ids.includes("5.1") && ids.includes("SIZE-01"));
+  assert.ok(ids.includes("7.1.g"));
+  assert.ok(ids.includes("2.7") && ids.includes("5.1") && ids.includes("1.2.a") && ids.includes("1.4.b") && ids.includes("1.6.a") && ids.includes("SIZE-01"));
   assert.ok(!ids.includes("7.3"));
   function edit(change) {
     const copy = structuredClone(data);
@@ -93,10 +132,21 @@ test("conditional policies require one matching, complete acceptance BDD in eith
     (_, rule) => { rule.scenarios[0].then.decision = "action_required"; },
     (_, rule) => { rule.category = "tool_false_positive"; }
   ]) assert.throws(() => checkDecisionCoverage(edit(change)), /2\.7/);
+  assert.throws(() => checkDecisionCoverage(edit(c => { c.barr_rules = []; })), /1\.2\.a/);
+  assert.throws(() => checkDecisionCoverage(edit(c => {
+    c.barr_rules = c.barr_rules.filter(r => r.rule !== "1.4.b");
+  })), /1\.4\.b/);
+  assert.throws(() => checkDecisionCoverage(edit(c => {
+    c.barr_rules = c.barr_rules.filter(r => r.rule !== "1.6.a");
+  })), /1\.6\.a/);
+  assert.throws(() => checkDecisionCoverage(edit(c => {
+    c.barr_rules = c.barr_rules.filter(r => r.rule !== "7.1.g");
+  })), /7\.1\.g/);
   assert.throws(() => checkDecisionCoverage(edit(c => { c.generator_rules = []; })), /SIZE-01/);
   const changed = html.replace(/(>2\.7<\/td>\s*<td[^>]*>)条件付許容/, "$1是正");
   assert.throws(() => checkDecisionCoverage(changed), /2\.7/);
-  const unpaired = html.replace(/(>5\.4\.b<\/td>\s*<td[^>]*>)是正/, "$1条件付許容");
+  const unpaired = html.replace(/(>5\.4\.b<\/td>\s*<td[^>]*>)独自方針/, "$1条件付許容");
+  assert.notEqual(unpaired, html);
   assert.throws(() => checkDecisionCoverage(unpaired), /5\.4\.b/);
 });
 
@@ -180,7 +230,7 @@ test("the generator review criterion stays separate from MISRA decisions", () =>
   assert.ok(!data.rules.some(r => r.rule === rule.rule));
   for (const s of rule.scenarios) {
     assert.deepEqual(s.given.facts, {
-      function: "modbus_reg_update_notify_master_write", statements_gt: 50, cognitive_complexity_gt: 25
+      function: "modbus_register_update_notify_master_write", statements_gt: 50, cognitive_complexity_gt: 25
     });
   }
   assert.deepEqual(rule.scenarios.map(s => [s.when.facts.independent_ordered_notifications_only, s.then.decision]),

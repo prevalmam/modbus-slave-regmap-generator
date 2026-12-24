@@ -69,7 +69,7 @@ def check_names(work, files, project):
                     report(*issue)
             if not used:
                 continue
-            if name == "modbus_slave.c" and line.startswith("static const reg_table_entry_t g_reg_table_slave["):
+            if name == "modbus_slave.c" and line.startswith("static const register_table_entry_t s_register_table_slave["):
                 table = True
             if line == "};":
                 table = False

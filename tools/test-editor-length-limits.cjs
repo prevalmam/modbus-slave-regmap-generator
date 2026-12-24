@@ -1,13 +1,14 @@
 "use strict";
+const {fixtureProject} = require("./fixture-words.cjs");
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const core = require("./editor-core.cjs");
 
 function inspect(type, access, length, named = false) {
-  const project = core.sampleProject();
+  const project = fixtureProject(core.sampleProject());
   const reserved = type === "reserved";
   const row = core.draftRow({
-    type, access, address: access === "-" && !reserved ? "-" : 0, name: "Field",
+    type, access, address: access === "-" && !reserved ? "-" : 0, name: "field",
     length: named ? "FIELD_LENGTH" : length, nvmOffset: "-",
     default: reserved ? "-" : type === "string" ? "" : 0
   });
@@ -51,9 +52,9 @@ test("reserved ranges use the complete read limit and strings still require even
 });
 
 test("only referenced length names are emitted, even for equal numeric lengths", () => {
-  const p = core.sampleProject();
-  p.lengthDefs = ["ACTIVE_LEN", "SPARE_LEN"].map(name => ({name, length: "4"}));
-  const row = core.draftRow({name: "Field", address: 0, length: "ACTIVE_LEN", nvmOffset: "-"});
+  const p = fixtureProject(core.sampleProject());
+  p.lengthDefs = ["ACTIVE_LENGTH", "SPARE_LENGTH"].map(name => ({name, length: "4"}));
+  const row = core.draftRow({name: "field", address: 0, length: "ACTIVE_LENGTH", nvmOffset: "-"});
   p.registers = [row];
   function header() {
     const result = core.inspectProject(p);
@@ -62,10 +63,10 @@ test("only referenced length names are emitted, even for equal numeric lengths",
     return core.generateModbusFiles(result.validated)["modbus_reg_map_slave.h"];
   }
   const first = header();
-  assert.match(first, /#define ACTIVE_LEN \(4U\)/);
-  assert.doesNotMatch(first, /SPARE_LEN/);
+  assert.match(first, /#define ACTIVE_LENGTH \(4U\)/);
+  assert.doesNotMatch(first, /SPARE_LENGTH/);
   row.length = "4";
-  assert.doesNotMatch(header(), /ACTIVE_LEN|SPARE_LEN/);
-  row.length = "SPARE_LEN";
-  assert.equal(header(), first.replaceAll("ACTIVE_LEN", "SPARE_LEN"));
+  assert.doesNotMatch(header(), /ACTIVE_LENGTH|SPARE_LENGTH/);
+  row.length = "SPARE_LENGTH";
+  assert.equal(header(), first.replaceAll("ACTIVE_LENGTH", "SPARE_LENGTH"));
 });

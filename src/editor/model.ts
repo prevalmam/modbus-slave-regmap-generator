@@ -44,6 +44,7 @@ type DraftRegister = RegisterFlags & Record<typeof TEXT_FIELDS[number], string> 
   resetGroups: string[];
 };
 type DraftProject = {
+  userDictionary?: UserWord[];
   config: {nvmSize: string};
   lengthDefs: {name: string; length: string}[];
   enums: RegisterEnum[];
@@ -64,6 +65,7 @@ type RegisterDefinition = RegisterFlags & RegisterNotes & {
   resetGroups: string[];
 };
 type RegmapDocument = {
+  userDictionary?: UserWord[];
   format: typeof FORMAT;
   schemaVersion: typeof SCHEMA_VERSION;
   config: {nvmSize: number};
@@ -84,15 +86,15 @@ type Inspection = {
 };
 type MemoryRange = {start: number; end: number; index: number; label: string};
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const ENUM_ID = /^[a-z][a-z0-9_]*$/;
+const SNAKE_CASE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 const NVM_API_SYMBOLS = new Set([
   "modbus_reset_group_t", "modbus_reset_result_t", "modbus_nvm_capture_result_t",
-  "modbus_nvm_restore_result_t", "modbus_reg_load_defaults", "modbus_reg_reset_defaults",
-  "modbus_reg_nvm_mark_dirty", "modbus_reg_nvm_capture_if_changed", "modbus_reg_nvm_restore",
-  "MODBUS_REG_NVM_SLAVE_H", "MODBUS_RESET_GROUP_COUNT", "MODBUS_RESET_OK", "MODBUS_RESET_INVALID_GROUP",
-  "MODBUS_NVM_CAPTURE_UNCHANGED", "MODBUS_NVM_CAPTURE_CAPTURED", "MODBUS_NVM_CAPTURE_INVALID_ARG",
+  "modbus_nvm_restore_result_t", "modbus_register_load_defaults", "modbus_register_reset_defaults",
+  "modbus_register_nvm_mark_pending", "modbus_register_nvm_capture_if_changed", "modbus_register_nvm_restore",
+  "MODBUS_REGISTER_NVM_SLAVE_H", "MODBUS_RESET_GROUP_COUNT", "MODBUS_RESET_OK", "MODBUS_RESET_INVALID_GROUP",
+  "MODBUS_NVM_CAPTURE_UNCHANGED", "MODBUS_NVM_CAPTURE_CAPTURED", "MODBUS_NVM_CAPTURE_INVALID_ARGUMENT",
   "MODBUS_NVM_CAPTURE_BUFFER_TOO_SMALL", "MODBUS_NVM_RESTORE_OK", "MODBUS_NVM_RESTORE_REPAIRED",
-  "MODBUS_NVM_RESTORE_INVALID_ARG", "MODBUS_NVM_RESTORE_SIZE_MISMATCH"
+  "MODBUS_NVM_RESTORE_INVALID_ARGUMENT", "MODBUS_NVM_RESTORE_SIZE_MISMATCH"
 ]);
 const nameRules: {keywords: string; functions: string[]; names: string[]; patterns: string[]; external: string[]} =
   JSON.parse("@name-rules@");
@@ -206,16 +208,45 @@ function sampleProject(): DraftProject {
   const dateTimeOptions = {nvmOffset: UNUSED, updateNotify: true, busyReject: true, groupValidate: "date_time"};
   return {
     config: {nvmSize: "256"},
+    userDictionary: [
+      ["backup", "予備"],
+      ["calibrating", "校正中"],
+      ["channel", "チャンネル"],
+      ["communication", "通信"],
+      ["complete", "完了"],
+      ["configuration", "構成"],
+      ["counter", "カウンター"],
+      ["disconnected", "切断済み"],
+      ["extended", "拡張"],
+      ["external", "外部"],
+      ["flags", "フラグ"],
+      ["interlock", "インターロック"],
+      ["logging", "記録中"],
+      ["offsets", "オフセット"],
+      ["over", "超過"],
+      ["pair", "対"],
+      ["protection", "保護"],
+      ["recovered", "復旧済み"],
+      ["remote", "遠隔"],
+      ["restored", "復元済み"],
+      ["running", "運転中"],
+      ["self", "自己"],
+      ["sensor", "センサー"],
+      ["settings", "設定"],
+      ["synchronized", "同期済み"],
+      ["under", "未満"],
+      ["warning", "警告"]
+    ].map(([word, japanese]) => ({word, japanese, variants: [], fullName: word, kind: "一般語"})),
     bitsetDefs: [
-      {id: "system_status_bits", label: "動作フラグ", width: 16, bits: statusBits},
-      {id: "system_status_extended_bits", label: "拡張動作フラグ", width: 32, bits: extendedStatusBits}
+      {id: "system_status", label: "動作フラグ", width: 16, bits: statusBits},
+      {id: "system_status_extended", label: "拡張動作フラグ", width: 32, bits: extendedStatusBits}
     ],
     resetGroupDefs: [{id: "settings", label: "設定の初期化"}],
     groupValidationDefs: [
       {id: "limit_pair", label: "上下限の整合"},
       {id: dateTimeOptions.groupValidate, label: "日時設定"}
     ],
-    lengthDefs: [{name: "NAME_LEN", length: "12"}],
+    lengthDefs: [{name: "NAME_LENGTH", length: "12"}],
     enums: [{
       id: "modbus_operation_request", label: "操作要求", members: [
         {id: "none", value: 0, label: "なし"},
@@ -224,43 +255,48 @@ function sampleProject(): DraftProject {
       ]
     }],
     registers: [
-      draftRow({address: 0, name: "Measurement", type: "float", access: "RO",
+      draftRow({address: 0, name: "measurement", type: "float", access: "RO",
         min: -100.25, max: 100.5, default: 1.125, nvmOffset: UNUSED, summary: "測定値の表示例"}),
-      draftRow({address: 32, name: "DeviceName", type: "string", access: "RO",
-        length: "NAME_LEN", min: UNUSED, max: UNUSED, default: "MODBUS DEMO", nvmOffset: UNUSED}),
-      {...draftRow({address: 64, name: "OperationRequest", max: 2, nvmOffset: UNUSED,
+      draftRow({address: 32, name: "device_name", type: "string", access: "RO",
+        length: "NAME_LENGTH", min: UNUSED, max: UNUSED, default: "MODBUS DEMO", nvmOffset: UNUSED}),
+      {...draftRow({address: 64, name: "operation_request", max: 2, nvmOffset: UNUSED,
         updateNotify: true, writeCheck: true, summary: "操作要求の書き込み判定例"}),
         enumDomain: {kind: "enum", enumId: "modbus_operation_request", defaultMemberId: "none"}},
-      draftRow({address: 106, name: "LowerLimit", max: 100, default: 20, nvmOffset: "0x000C",
+      draftRow({address: 106, name: "lower_limit", max: 100, default: 20, nvmOffset: "0x000C",
         updateNotify: true, groupValidate: "limit_pair", summary: "下限値の設定例", resetGroups: ["settings"]}),
-      draftRow({address: 107, name: "UpperLimit", max: 100, default: 80, nvmOffset: "0x000E",
+      draftRow({address: 107, name: "upper_limit", max: 100, default: 80, nvmOffset: "0x000E",
         updateNotify: true, groupValidate: "limit_pair", summary: "上限値の設定例", resetGroups: ["settings"]}),
       draftRow({address: 108, name: "reserved_108", type: "reserved", length: 2,
         access: UNUSED, min: UNUSED, max: UNUSED, default: UNUSED, nvmOffset: UNUSED}),
-      {...draftRow({address: 110, name: "SystemFlags", default: "0x0001", nvmOffset: UNUSED, summary: "ビット定義の例"}),
-        bitsetDomain: {kind: "bitset", bitsetId: "system_status_bits", default: 1}},
-      {...draftRow({address: 112, name: "SystemFlags32", type: "uint32_t",
+      {...draftRow({address: 110, name: "system_flags", default: "0x0001", nvmOffset: UNUSED, summary: "ビット定義の例"}),
+        bitsetDomain: {kind: "bitset", bitsetId: "system_status", default: 1}},
+      {...draftRow({address: 112, name: "system_flags_32", type: "uint32_t",
         default: "0x80010001", max: 0xffffffff, nvmOffset: UNUSED, summary: "32ビットのビット定義の例"}),
-        bitsetDomain: {kind: "bitset", bitsetId: "system_status_extended_bits", default: 0x80010001}},
-      draftRow({...dateTimeOptions, address: 120, name: "DateTimeYear", min: 2000, max: 2099, default: 2000, summary: "年"}),
-      draftRow({...dateTimeOptions, address: 121, name: "DateTimeMonth", min: 1, max: 12, default: 1, summary: "月"}),
-      draftRow({...dateTimeOptions, address: 122, name: "DateTimeDay", min: 1, max: 31, default: 1, summary: "日"}),
-      draftRow({...dateTimeOptions, address: 123, name: "DateTimeHour", max: 23, summary: "時"}),
-      draftRow({...dateTimeOptions, address: 124, name: "DateTimeMinute", max: 59, summary: "分"}),
-      draftRow({...dateTimeOptions, address: 125, name: "DateTimeSecond", max: 59, summary: "秒"}),
-      draftRow({address: 126, name: "ChannelOffsets", type: "float", length: 4, min: -10, max: 10,
+        bitsetDomain: {kind: "bitset", bitsetId: "system_status_extended", default: 0x80010001}},
+      draftRow({...dateTimeOptions, address: 120, name: "date_time_year", min: 2000, max: 2099, default: 2000, summary: "年"}),
+      draftRow({...dateTimeOptions, address: 121, name: "date_time_month", min: 1, max: 12, default: 1, summary: "月"}),
+      draftRow({...dateTimeOptions, address: 122, name: "date_time_day", min: 1, max: 31, default: 1, summary: "日"}),
+      draftRow({...dateTimeOptions, address: 123, name: "date_time_hour", max: 23, summary: "時"}),
+      draftRow({...dateTimeOptions, address: 124, name: "date_time_minute", max: 59, summary: "分"}),
+      draftRow({...dateTimeOptions, address: 125, name: "date_time_second", max: 59, summary: "秒"}),
+      draftRow({address: 126, name: "channel_offsets", type: "float", length: 4, min: -10, max: 10,
         nvmOffset: UNUSED, summary: "4要素の数値配列の例"}),
-      draftRow({address: 134, name: "ClearRequest", access: "WO", max: 1,
+      draftRow({address: 134, name: "clear_request", access: "WO", max: 1,
         nvmOffset: UNUSED, updateNotify: true, summary: "書き込み専用のクリア要求の例"}),
-      draftRow({address: UNUSED, name: "InternalCounter", type: "uint32_t", access: UNUSED,
+      draftRow({address: UNUSED, name: "internal_counter", type: "uint32_t", access: UNUSED,
         max: 0xffffffff, nvmOffset: UNUSED, summary: "内部専用のカウンタ例"})
     ]
   };
 }
 
+// Keep project IDs intact. Only the public C type name carries the module prefix.
+function publicTypeName(id: string, suffix = "_t"): string {
+  return (id.startsWith("modbus_") ? id : "modbus_" + id) + suffix;
+}
+
 function enumConversionName(id: string, direction: "from" | "to"): string {
   const prefix = "modbus_";
-  const action = direction + "_reg_";
+  const action = direction + "_register_";
   return id.startsWith(prefix) ? prefix + action + id.slice(prefix.length) : action + id;
 }
 
@@ -269,7 +305,7 @@ function enumMemberCName(typeId: string, memberId: string) {
 }
 
 function groupAfterType(group: string) {
-  return "modbus_" + group + "_after_t";
+  return publicTypeName(group, "_after_t");
 }
 
 function enumRange(definition: RegisterEnum, defaultMemberId: string) {
@@ -286,14 +322,14 @@ function enumRange(definition: RegisterEnum, defaultMemberId: string) {
 const MAX_ENUM_MEMBERS = 100;
 
 function enumDefinitionError(definition: RegisterEnum): string {
-  if (!ENUM_ID.test(definition.id) || !definition.label.trim()) return "型IDと表示名を入力してください。";
+  if (!SNAKE_CASE.test(definition.id) || !definition.label.trim()) return "型IDと表示名を入力してください。";
   if (!definition.members.length) return "選択肢を1件以上登録してください。";
   if (definition.members.length > MAX_ENUM_MEMBERS) {
     return `双方向の検索時間を考慮し、選択肢は1型あたり${MAX_ENUM_MEMBERS}件までとしています。`;
   }
   const ids = new Set<string>(), values = new Set<number>();
   for (const member of definition.members) {
-    if (!ENUM_ID.test(member.id) || !member.label.trim() || !Number.isInteger(member.value) ||
+    if (!SNAKE_CASE.test(member.id) || !member.label.trim() || !Number.isInteger(member.value) ||
         member.value < 0 || member.value > 65535) return "選択肢ID、Modbus値（0〜65535の整数）、表示名を確認してください。";
     if (ids.has(member.id) || values.has(member.value)) return "選択肢IDとModbus値の重複を確認してください。";
     ids.add(member.id);
@@ -314,12 +350,12 @@ function decodeEnum(value: unknown, invalid: string): RegisterEnum {
 }
 
 function bitsetDefinitionError(definition: BitsetDefinition): string {
-  if (!ENUM_ID.test(definition.id) || !definition.label.trim()) return "型IDと表示名を入力してください。";
+  if (!SNAKE_CASE.test(definition.id) || !definition.label.trim()) return "型IDと表示名を入力してください。";
   if (definition.width !== 16 && definition.width !== 32) return "幅は16または32にしてください。";
   if (!definition.bits.length || definition.bits.length > definition.width) return "ビット定義は1件以上、幅以下にしてください。";
   const ids = new Set<string>(), positions = new Set<number>();
   for (const bit of definition.bits) {
-    if (!ENUM_ID.test(bit.id) || !isName(bit.id) || !bit.label.trim() || !Number.isInteger(bit.bit) ||
+    if (!SNAKE_CASE.test(bit.id) || !isName(bit.id) || !bit.label.trim() || !Number.isInteger(bit.bit) ||
         bit.bit < 0 || bit.bit >= definition.width) return "ビット番号・識別名・表示名を確認してください。";
     if (ids.has(bit.id) || positions.has(bit.bit)) return "ビット番号と識別名の重複を確認してください。";
     ids.add(bit.id); positions.add(bit.bit);
@@ -354,11 +390,17 @@ function decodeGroupValidationDefs(value: unknown, invalid: string): GroupValida
 }
 
 function isGroupValidationId(id: string) {
-  return isName(id) && id === id.toLowerCase();
+  return isName(id) && SNAKE_CASE.test(id);
 }
 
 function groupValidationApplies(row: DraftRegister) {
   return row.type !== "reserved" && row.address.trim() !== UNUSED;
+}
+
+const BOOLEAN_MACROS = new Set(["MODBUS_FALSE", "MODBUS_TRUE"]);
+function usesBooleanFlags(rows: readonly Pick<RegisterDefinition, "address" | "nvmOffset" | "valueDomain">[]) {
+  return rows.some(r => r.valueDomain.kind !== "reserved" && (r.address !== UNUSED || r.nvmOffset !== UNUSED ||
+    r.valueDomain.kind === "string" || r.valueDomain.kind === "bitset"));
 }
 
 function registerTypeFromName(name: unknown): RegisterType | undefined {
@@ -419,6 +461,7 @@ function decodeProject(input: unknown): {project: DraftProject; hint: string} {
   const definitions = enums.map(value => decodeEnum(value, invalid));
   const project: DraftProject = {
     config: {nvmSize: scalarText(config.nvmSize)},
+    userDictionary: decodeUserWords(documentValue.userDictionary, invalid),
     enums: definitions,
     bitsetDefs: bitsetDefs.map(value => decodeBitset(value, invalid)),
     resetGroupDefs: (resetGroupDefs as ResetGroupDefinition[]).map(group => ({...group})),
@@ -479,7 +522,7 @@ function inspectProject(project: DraftProject): Inspection {
   const resetGroupDefs = (project.resetGroupDefs ?? []).map(group => ({id: group.id.trim(), label: group.label.trim()}));
   const resetIds = new Set<string>();
   for (const group of resetGroupDefs) {
-    if (!ENUM_ID.test(group.id) || !group.label) issue("初期化グループのIDと表示名を確認してください。");
+    if (!SNAKE_CASE.test(group.id) || !group.label) issue("初期化グループのIDと表示名を確認してください。");
     if (group.id === "count" || resetIds.has(group.id)) issue("初期化グループIDが重複または予約名です: " + group.id);
     resetIds.add(group.id);
   }
@@ -494,10 +537,11 @@ function inspectProject(project: DraftProject): Inspection {
     const name = entry.name.trim();
     if (NVM_API_SYMBOLS.has(name) || busyCallbackSymbols.has(name) || name.startsWith("MODBUS_RESET_GROUP_")) issue("配列長定義が生成APIの予約名です: " + name);
     const length = unsigned(entry.length);
-    if (name === "NVM_MAX_ENTRY_SIZE_BYTES" || name === "MODBUS_REG_TABLE_COUNT" || name === "ACCESS_INTERNAL") issue("配列長定義 " + name + " は生成器の予約名です。");
+    if (name === "NVM_MAXIMUM_ENTRY_SIZE_BYTES" || name === "MODBUS_REGISTER_TABLE_COUNT" || name === "ACCESS_INTERNAL") issue("配列長定義 " + name + " は生成器の予約名です。");
     if (name.startsWith("_")) issue("NAME-001 配列長名は英字で始めてください: " + name);
     else if (reservedIdentifier(name, true)) issue("NAME-002 配列長名がCの予約名です: " + name);
     else if (!isName(name)) issue("配列長定義 " + (index + 1) + " 行目の名前が無効です。");
+    else if (!/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/.test(name)) issue("配列長名は UPPER_SNAKE_CASE で入力してください: " + name);
     else if (lengths.has(name)) issue("配列長定義 " + name + " が重複しています。");
     if (length === null || length < 1 || length > MAX_ENTRY_UINT16) {
       issue("配列長定義 " + (index + 1) + " 行目の長さは1〜" + MAX_ENTRY_UINT16 + "の整数にしてください。");
@@ -507,28 +551,31 @@ function inspectProject(project: DraftProject): Inspection {
   });
 
   const enumsById = new Map<string, RegisterEnum>();
+  const booleanEnumNames = new Set<string>();
   const enumSymbols = new Set<string>([
     ...NVM_API_SYMBOLS, ...busyCallbackSymbols, ...resetGroupDefs.map(group => "MODBUS_RESET_GROUP_" + group.id.toUpperCase()),
-    "reg_type_t", "access_mode_t", "reg_table_entry_t", "modbus_write_result_t", "modbus_reg_snapshot_t",
-    "modbus_string_view_t", "modbus_reg_update_source_t", "modbus_reg_enum_wire_value_is_valid",
-    "MODBUS_REG_ENUMS_SLAVE_H", "MODBUS_REG_ENUM_INTERNAL_SLAVE_H",
+    "modbus_bool_t", "modbus_uint8_t", "modbus_float32_t", "modbus_write_plan_t",
+    "register_type_t", "access_mode_t", "register_table_entry_t", "modbus_write_result_t", "modbus_register_snapshot_t",
+    "modbus_string_view_t", "modbus_register_update_source_t", "modbus_register_enum_wire_value_is_valid",
+    "MODBUS_REGISTER_ENUMS_SLAVE_H",
     "NVM_TOTAL_SIZE", "NVM_OFFSET_UNUSED",
-    "NVM_MAX_ENTRY_SIZE_BYTES", "MODBUS_REG_TABLE_COUNT", "ACCESS_INTERNAL",
+    "NVM_MAXIMUM_ENTRY_SIZE_BYTES", "MODBUS_REGISTER_TABLE_COUNT", "ACCESS_INTERNAL",
     ...lengths.keys(), ...project.registers.map(row => row.name.trim())
   ]);
   for (const definition of project.enums) {
     const error = enumDefinitionError(definition);
     if (project.registers.some(r => r.enumDomain?.enumId === definition.id)) {
-      for (const symbol of [definition.id + "_t", ...definition.members.map(m => enumMemberCName(definition.id, m.id))]) {
+      for (const symbol of [publicTypeName(definition.id), ...definition.members.map(m => enumMemberCName(definition.id, m.id))]) {
+        if (BOOLEAN_MACROS.has(symbol)) booleanEnumNames.add(symbol);
         if (reservedIdentifier(symbol)) issue("NAME-002 生成する列挙型または列挙定数がCの予約名です: " + symbol);
       }
     }
     if (error) issue("列挙型 " + definition.id + "　" + error);
     if (enumsById.has(definition.id)) issue("列挙型ID " + definition.id + " が重複しています。");
     enumsById.set(definition.id, definition);
-    for (const symbol of [definition.id + "_t", enumConversionName(definition.id, "from"), enumConversionName(definition.id, "to"),
+    for (const symbol of [publicTypeName(definition.id), enumConversionName(definition.id, "from"), enumConversionName(definition.id, "to"),
       ...definition.members.map(member => enumMemberCName(definition.id, member.id))]) {
-      if (enumSymbols.has(symbol) || symbol.startsWith("MODBUS_IDX_") || /^u?int(?:_fast|_least)?\d+_t$/.test(symbol)) {
+      if (enumSymbols.has(symbol) || symbol.startsWith("MODBUS_INDEX_") || /^u?int(?:_fast|_least)?\d+_t$/.test(symbol)) {
         issue("生成するC識別子 " + symbol + " が重複しています。");
       }
       enumSymbols.add(symbol);
@@ -537,7 +584,7 @@ function inspectProject(project: DraftProject): Inspection {
 
   const bitsetsById = new Map<string, BitsetDefinition>();
   if ((project.bitsetDefs ?? []).length) {
-    for (const symbol of ["modbus_bit_state_t", "MODBUS_BIT_OFF", "MODBUS_BIT_ON", "MODBUS_REG_BITS_SLAVE_H"]) {
+    for (const symbol of ["modbus_bit_state_t", "MODBUS_BIT_OFF", "MODBUS_BIT_ON", "MODBUS_REGISTER_BITS_SLAVE_H"]) {
       if (enumSymbols.has(symbol)) issue("ビットAPIのC識別子が重複しています: " + symbol);
       enumSymbols.add(symbol);
     }
@@ -545,32 +592,19 @@ function inspectProject(project: DraftProject): Inspection {
   for (const definition of project.bitsetDefs ?? []) {
     const error = bitsetDefinitionError(definition);
     if (project.registers.some(r => r.bitsetDomain?.bitsetId === definition.id)) {
-      for (const symbol of [definition.id + "_bits_t", ...definition.bits.map(b => bitMaskName(definition, b))]) {
+      for (const symbol of [publicTypeName(definition.id, "_bits_t"), ...definition.bits.map(b => bitMaskName(definition, b))]) {
         if (reservedIdentifier(symbol)) issue("NAME-002 生成するビット定義がCの予約名です: " + symbol);
       }
     }
     if (error) issue("ビット定義 " + definition.id + "　" + error);
     if (bitsetsById.has(definition.id)) issue("ビット定義IDが重複しています: " + definition.id);
     bitsetsById.set(definition.id, definition);
-    for (const symbol of [definition.id + "_bits_t", ...definition.bits.map(bit => bitMaskName(definition, bit))]) {
-      if (enumSymbols.has(symbol) || symbol.startsWith("MODBUS_IDX_")) issue("生成するC識別子が重複しています: " + symbol);
+    for (const symbol of [publicTypeName(definition.id, "_bits_t"), ...definition.bits.map(bit => bitMaskName(definition, bit))]) {
+      if (enumSymbols.has(symbol) || symbol.startsWith("MODBUS_INDEX_")) issue("生成するC識別子が重複しています: " + symbol);
       enumSymbols.add(symbol);
     }
   }
-  const bitApiSymbols = new Set(enumSymbols);
-  for (const row of project.registers) {
-    for (const symbol of ["get_" + row.name, "set_" + row.name, "get_" + row.name + "_default",
-      "set_" + row.name + "_masked"]) bitApiSymbols.add(symbol);
-  }
-  for (const row of project.registers) {
-    const definition = row.bitsetDomain && bitsetsById.get(row.bitsetDomain.bitsetId);
-    if (!definition) continue;
-    for (const symbol of ["get_" + row.name + "_bits", "set_" + row.name + "_bits", "clear_" + row.name + "_all",
-      ...definition.bits.flatMap(bit => ["get_" + row.name + "_" + bit.id, "set_" + row.name + "_" + bit.id])]) {
-      if (bitApiSymbols.has(symbol)) issue("ビットAPIのC識別子が重複しています: " + symbol);
-      bitApiSymbols.add(symbol);
-    }
-  }
+  const apiSymbols = new Set(enumSymbols);
 
   const names = new Set<string>();
   const activeValidationGroups = new Set<string>();
@@ -582,7 +616,7 @@ function inspectProject(project: DraftProject): Inspection {
     const errorCount = errors.length;
     const name = row.name.trim();
     if (NVM_API_SYMBOLS.has(name) || busyCallbackSymbols.has(name) || name.startsWith("MODBUS_RESET_GROUP_")) issue("変数名が生成APIの予約名です: " + name, index, "name");
-    if (name === "NVM_MAX_ENTRY_SIZE_BYTES" || name === "MODBUS_REG_TABLE_COUNT" || name === "ACCESS_INTERNAL") issue("変数名 " + name + " は生成器の予約名です。", index, "name");
+    if (name === "NVM_MAXIMUM_ENTRY_SIZE_BYTES" || name === "MODBUS_REGISTER_TABLE_COUNT" || name === "ACCESS_INTERNAL") issue("変数名 " + name + " は生成器の予約名です。", index, "name");
     const label = (index + 1) + " 行目" + (name ? " " + name : "");
     const fail = (field: string, message: string) => issue(label + "　" + message, index, field);
     const type = isOneOf(TYPES, row.type) ? row.type : null;
@@ -595,6 +629,7 @@ function inspectProject(project: DraftProject): Inspection {
     if (type === null) fail("type", "型を選んでください。");
     if (name.startsWith("_")) fail("name", "NAME-001 変数名は英字で始めてください。");
     else if (!isName(name)) fail("name", "変数名に有効なC識別子を入力してください。");
+    else if (!SNAKE_CASE.test(name)) fail("name", "変数名は snake_case で入力してください。例　device_name");
     else if (!reserved && names.has(name)) fail("name", "変数名が重複しています。");
     if (!reserved) names.add(name);
 
@@ -642,11 +677,16 @@ function inspectProject(project: DraftProject): Inspection {
       fail("groupValidate", "内部専用の行ではグループ検証を解除してください。");
     }
     if (groupValidate !== UNUSED) {
+      if (BOOLEAN_MACROS.has(name)) fail("name", "検証用のメンバー名が真偽値の定義と重複しています: " + name);
+      if (name === "MODBUS_ADDRESS_SIZE_BYTES" || name === "MODBUS_CRC_SIZE_BYTES") {
+        fail("name", "検証用のメンバー名が通信フレームのサイズ定義と重複しています: " + name);
+      }
       if (reservedIdentifier(name)) fail("name", "NAME-002 検証用のメンバー名がCの予約名です: " + name);
       if (!validationIds.has(groupValidate)) fail("groupValidate", "登録済みのグループ検証を選択してください: " + groupValidate);
       if (!activeValidationGroups.has(groupValidate)) {
         for (const symbol of [groupAfterType(groupValidate), "modbus_user_group_validate_" + groupValidate]) {
-          if (bitApiSymbols.has(symbol)) fail("groupValidate", "生成するC識別子 " + symbol + " が重複しています。");
+          if (apiSymbols.has(symbol)) fail("groupValidate", "生成するC識別子 " + symbol + " が重複しています。");
+          apiSymbols.add(symbol);
         }
         activeValidationGroups.add(groupValidate);
       }
@@ -725,6 +765,26 @@ function inspectProject(project: DraftProject): Inspection {
     if (errors.length !== errorCount || address === null || type === null || access === null ||
         valueDomain === null || nvmOffset === null || registerCount === null) return;
 
+    // Check only the accessors generated for this kind of register.
+    if (!reserved) {
+      const get = "modbus_get_" + name;
+      const set = "modbus_set_" + name;
+      const symbols = [string ? get + "_copy" : get, set];
+      if (valueDomain.kind === "range") {
+        symbols.push(get + "_minimum", get + "_maximum", get + "_default");
+        if (length === 1 && type !== "float") symbols.push(set + "_masked");
+      } else if (valueDomain.kind === "bitset") {
+        symbols.push(get + "_default", get + "_bits", set + "_bits", "modbus_clear_" + name + "_all");
+        for (const bit of bitsetsById.get(valueDomain.bitsetId)?.bits ?? []) {
+          symbols.push(get + "_" + bit.id, set + "_" + bit.id);
+        }
+      }
+      for (const symbol of symbols) {
+        if (apiSymbols.has(symbol)) fail("name", "公開APIのC識別子が重複しています: " + symbol);
+        apiSymbols.add(symbol);
+      }
+    }
+
     registers.push({
       address, name, type, length: literalLength ?? row.length.trim(), access, valueDomain, nvmOffset,
       updateNotify: !reserved && row.updateNotify, busyReject: !reserved && row.busyReject,
@@ -734,13 +794,8 @@ function inspectProject(project: DraftProject): Inspection {
     registerCounts.push(registerCount);
   });
 
-  const valueGetters = new Set(registers.filter(row => row.type !== "string" && row.type !== "reserved")
-    .map(row => "get_" + row.name));
-  for (const row of registers.filter(row => row.valueDomain.kind === "range")) {
-    const symbol = "get_" + row.name + "_default";
-    if (valueGetters.has(symbol) || enumSymbols.has(symbol)) {
-      issue("初期値取得APIのC識別子 " + symbol + " が重複しています。");
-    }
+  if (usesBooleanFlags(registers)) {
+    for (const symbol of booleanEnumNames) issue("列挙定数が真偽値の定義と重複しています: " + symbol);
   }
 
   function checkOverlap(ranges: MemoryRange[], field: string, label: string) {
@@ -755,11 +810,13 @@ function inspectProject(project: DraftProject): Inspection {
   }
   checkOverlap(addressRanges, "address", "アドレス範囲");
   checkOverlap(nvmRanges, "nvmOffset", "NVM範囲");
+  checkDefinitionWords(project, issue);
   if (errors.length || nvmSize === null) {
     return {errors, warnings, counts, validated: null};
   }
   const documentValue: RegmapDocument = {
     format: FORMAT, schemaVersion: SCHEMA_VERSION, config: {nvmSize},
+    ...(project.userDictionary?.length ? {userDictionary: project.userDictionary} : {}),
     lengthDefs, enums: project.enums, bitsetDefs: project.bitsetDefs ?? [], resetGroupDefs, groupValidationDefs,
     registers: registers.map(row => ({...row, type: REGISTER_TYPE_NAMES[row.type]}))
   };

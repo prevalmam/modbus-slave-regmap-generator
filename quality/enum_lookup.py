@@ -26,21 +26,25 @@ def assigned_enums(project):
     return enums
 
 
+def enum_type(key):
+    return (key if key.startswith("modbus_") else "modbus_" + key) + "_t"
+
+
 def expected(key, members):
     """Build independent C89 contracts from the input, not from generated C."""
-    typ = key + "_t"
+    typ = enum_type(key)
     table = "s_" + key + "_register_values"
     prefix = "modbus_" if key.startswith("modbus_") else ""
-    name = prefix + "from_reg_" + key[len(prefix):]
+    name = prefix + "from_register_" + key[len(prefix):]
     constants = ", ".join(f"{key.upper()}_{m['id'].upper()} = {i}" for i, m in enumerate(members))
     pairs = ", ".join(f"{{ {m['value']}U, {key.upper()}_{m['id'].upper()} }}" for m in members)
     declaration = f"typedef enum {{ {constants} }} {typ};"
     mapping = f"static const struct {{ uint16_t raw; {typ} value; }} {table}[] = {{ {pairs} }};"
-    forward = f"""int16_t {name}(uint16_t raw, {typ} *out_value)
+    forward = f"""int16_t {name}(const uint16_t raw, {typ} * const p_value)
     {{
         const size_t count = sizeof({table}) / sizeof({table}[0]);
         int16_t result = 0;
-        if (out_value != (void *)0)
+        if (p_value != (void *)0)
         {{
             uint16_t index = 0U;
             while ((index < count) && ({table}[index].raw != raw))
@@ -49,17 +53,17 @@ def expected(key, members):
             }}
             if (index < count)
             {{
-                *out_value = {table}[index].value;
+                *p_value = {table}[index].value;
                 result = 1;
             }}
         }}
         return result;
     }}"""
-    reverse = f"""int16_t {prefix}to_reg_{key[len(prefix):]}({typ} value, uint16_t *out_raw)
+    reverse = f"""int16_t {prefix}to_register_{key[len(prefix):]}(const {typ} value, uint16_t * const p_raw)
     {{
         const size_t count = sizeof({table}) / sizeof({table}[0]);
         int16_t result = 0;
-        if (out_raw != (void *)0)
+        if (p_raw != (void *)0)
         {{
             uint16_t index = 0U;
             while ((index < count) && ({table}[index].value != value))
@@ -68,7 +72,7 @@ def expected(key, members):
             }}
             if (index < count)
             {{
-                *out_raw = {table}[index].raw;
+                *p_raw = {table}[index].raw;
                 result = 1;
             }}
         }}
@@ -135,9 +139,9 @@ def check_enums(clang, work, unit, project, rule, expanded=None):
         return issues, verified
     typedefs = tokens(header.read_text(encoding="utf-8"))
     casts = Counter(enum_casts(json.loads(run(["-fsyntax-only", "-Xclang", "-ast-dump=json"])),
-                               {k + "_t" for k in enums}))
+                               {enum_type(k) for k in enums}))
     for key, members in enums.items():
-        typ = key + "_t"
+        typ = enum_type(key)
         table = f"s_{key}_register_values"
         values = [m["value"] for m in members]
         declaration, mapping, forward, reverse = map(tokens, expected(key, members))
@@ -162,7 +166,7 @@ def verify_enums(clang, work, rule):
     (work / HEADER).write_text(declaration, encoding="utf-8")
     code = '#include "' + HEADER + '"\ntypedef unsigned short uint16_t;\ntypedef short int16_t;\ntypedef unsigned long size_t;\n'
     lookup = forward + "\n" + reverse
-    for body, valid in ((lookup, True), (lookup.replace("s_state_register_values[index].value;", "(state_t)raw;"), False),
+    for body, valid in ((lookup, True), (lookup.replace("s_state_register_values[index].value;", "(modbus_state_t)raw;"), False),
                         (lookup.replace("s_state_register_values[index].raw;", "0U;"), False)):
         (work / SOURCE).write_text(code + mapping + "\n" + body, encoding="utf-8")
         issues, checked = check_enums(clang, work, SOURCE, project, rule)

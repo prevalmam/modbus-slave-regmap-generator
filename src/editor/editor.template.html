@@ -27,8 +27,11 @@
   --ui-output-height: 36px;
   --ui-output-limit: 45vh;
   --ui-output-status: 20px;
+  --ui-dictionary-width: 760px;
+  --ui-dictionary-underline: 4px;
   --ui-decision-list-limit: 50%;
   --ui-decision-focus-width: 2px;
+  --ui-type-warning-width: 4px;
 }
 </style>
 <style id="editor-fonts">
@@ -403,6 +406,8 @@ dialog::backdrop { background: var(--ink); opacity: .5; }
 .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8) var(--space-16); }
 .field-grid label { display: grid; gap: var(--space-4); font-weight: 650; }
 .field-grid .wide { grid-column: 1 / -1; }
+.type-preview { font-size: var(--font-size-small); overflow-wrap: anywhere; }
+.type-preview.suffix-warning { border-inline-start: var(--ui-type-warning-width) solid var(--color-yellow); padding-inline-start: var(--space-8); }
 textarea { resize: vertical; }
 .detail-section + .detail-section { margin-top: var(--space-16); }
 .detail-section h3, #ai-guide h3 { font-size: var(--text-normal); margin: 0 0 var(--space-4); }
@@ -621,6 +626,57 @@ table[data-table-type="record"] [data-column-type="action"] {text-align:center}
 table[data-table-type="record"] td:is([data-ui-role="id"],[data-ui-role="number"]) {font-family:var(--font-mono)}
 table[data-table-type="record"] td[data-tone="gray"] {color:var(--color-gray)}
 table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font-weight:bold}
+#dictionary-panel {
+  min-inline-size: 0;
+  padding-block-start: var(--space-8);
+}
+.dictionary-list {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  inline-size: min(100%, var(--ui-dictionary-width));
+  margin-inline: auto;
+  gap: var(--space-8);
+}
+.dictionary-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+.dictionary-heading [role="tablist"] { display: flex; overflow-x: auto; }
+.dictionary-heading button {
+  border: none;
+  border-block-end: var(--ui-dictionary-underline) solid var(--color-white);
+  border-radius: 0;
+  padding-inline: var(--space-16);
+  color: var(--color-gray);
+}
+.dictionary-heading button[aria-selected="true"] {
+  border-block-end-color: var(--color-yellow);
+}
+.dictionary-heading button[aria-selected="true"]:not(:hover) { color: var(--color-black); }
+.dictionary-heading button:focus-visible { outline-offset: calc(-1 * var(--space-2)); }
+.dictionary-heading small { font-size: var(--font-size-small); color: var(--color-gray); }
+.dictionary-list [role="tabpanel"] { overflow: auto; }
+.dictionary-list table[data-table-type="record"] {
+  min-inline-size: 100%;
+  border-block: var(--ui-table-line) solid var(--color-black);
+}
+#word-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-8);
+  margin-block-end: var(--space-8);
+}
+#word-form label { display: grid; gap: var(--space-2); }
+#word-list button { text-decoration: underline; }
+#word-message { flex-basis: 100%; }
+.dictionary-list td:first-child { font-weight: bold; }
+.dictionary-list td small { display: block; font-size: var(--font-size-small); color: var(--color-gray); }
+.dictionary-variants span + span { margin-inline-start: var(--space-8); }
 #decisions-panel { min-inline-size: 0; }
 .decision-list {
   display: flex; flex-direction: column; flex: 1; min-block-size: 0;
@@ -699,6 +755,7 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
     <button type="button" role="tab" data-ui-type="editor-tab" id="length-tab" aria-controls="length-panel" aria-selected="false" tabindex="-1">配列長定義</button>
     <button type="button" role="tab" data-ui-type="editor-tab" id="group-validation-tab" aria-controls="group-validation-panel" aria-selected="false" tabindex="-1">グループ検証</button>
     <button type="button" role="tab" data-ui-type="editor-tab" id="reset-group-tab" aria-controls="reset-group-panel" aria-selected="false" tabindex="-1">部分初期化グループ</button>
+    <button type="button" role="tab" data-ui-type="editor-tab" id="dictionary-tab" aria-controls="dictionary-panel" aria-selected="false" tabindex="-1">単語辞書</button>
     <button type="button" role="tab" data-ui-type="editor-tab" id="readme-tab" aria-controls="readme-panel" aria-selected="false" tabindex="-1">README</button>
     <button type="button" role="tab" data-ui-type="editor-tab" id="decisions-tab" data-table-preview aria-controls="decisions-panel" aria-selected="false" tabindex="-1">設計判断・規約対応</button>
   </div>
@@ -759,7 +816,7 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
     </div>
     <div id="length-input-tip" class="register-input-tip" popover="manual" role="tooltip">
       数値（例 <code>12</code>）または<br>
-      「配列長定義」に登録した名前（例 <code>NAME_LEN</code>）を入力できます。
+      「配列長定義」に登録した名前（例 <code>NAME_LENGTH</code>）を入力できます。
     </div>
     <div id="range-input-tip" class="register-input-tip" popover="manual" role="tooltip">
       下限・上限には数値を入力できます。
@@ -816,8 +873,9 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
       <form class="card enum-form" id="enum-form" aria-labelledby="enum-form-title">
         <h3 id="enum-form-title">列挙型の定義</h3>
         <div class="field-grid">
-          <label>型ID <input id="enum-id" class="mono" required pattern="[a-z][a-z0-9_]*" placeholder="device_mode"></label>
+          <label>型ID <input id="enum-id" aria-describedby="enum-type-preview" class="mono" required pattern="[a-z][a-z0-9_]*" placeholder="device_mode"></label>
           <label>表示名 <input id="enum-label" required placeholder="動作モード"></label>
+          <div id="enum-type-preview" class="wide type-preview" role="status" hidden></div>
         </div>
         <h3 id="enum-members-title">選択肢</h3>
         <p class="enum-notes">Modbus値は通信で使う整数です。選択肢の並び順からは決まりません。</p>
@@ -845,7 +903,8 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
       <section class="card enum-types"><div class="actions"><h3>ビット定義一覧</h3><button type="button" class="small" id="bitset-add">＋ 定義を追加</button></div><ul id="bitset-list"></ul></section>
       <form class="card enum-form" id="bitset-form">
         <h3>ビット定義</h3>
-        <div class="field-grid"><label>定義ID <input id="bitset-id" required pattern="[a-z][a-z0-9_]*"></label><label>表示名 <input id="bitset-label" required></label>
+        <div class="field-grid"><label>定義ID <input id="bitset-id" aria-describedby="bitset-type-preview" required pattern="[a-z][a-z0-9_]*"></label><label>表示名 <input id="bitset-label" required></label>
+          <div id="bitset-type-preview" class="wide type-preview" role="status" hidden></div>
           <label>幅 <select id="bitset-width"><option value="16">16 bit</option><option value="32">32 bit</option></select></label></div>
         <div class="table-wrap"><table class="actions-last enum-members bitset-members"><colgroup><col style="width:72px"><col><col><col style="width:128px"><col style="width:66px"></colgroup><thead><tr><th>番号</th><th>識別名</th><th>表示名</th><th>自動mask</th><th>操作</th></tr></thead><tbody id="bitset-bits"></tbody></table></div>
         <div class="actions"><button type="button" class="small" id="bitset-add-bit">＋ ビットを追加</button><button type="submit" class="primary small">登録</button><span id="bitset-status" role="status"></span></div>
@@ -897,6 +956,75 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
       </div>
     </section>
   </section>
+  <section class="editor-panel" id="dictionary-panel" role="tabpanel" aria-labelledby="dictionary-tab" hidden>
+    <div class="dictionary-list">
+      <div class="dictionary-heading">
+        <div role="tablist" aria-label="辞書の種類">
+          <button type="button" role="tab" data-ui-type="dictionary-tab" id="dictionary-standard-tab" aria-controls="dictionary-standard-panel" aria-selected="true">標準辞書</button>
+          <button type="button" role="tab" data-ui-type="dictionary-tab" id="dictionary-user-tab" aria-controls="dictionary-user-panel" aria-selected="false" tabindex="-1">ユーザー辞書</button>
+          <button type="button" role="tab" data-ui-type="dictionary-tab" id="dictionary-forbidden-tab" aria-controls="dictionary-forbidden-panel" aria-selected="false" tabindex="-1">禁止語辞書</button>
+        </div>
+        <small>ユーザー辞書は単語を選んで編集</small>
+      </div>
+      <div id="dictionary-standard-panel" role="tabpanel" aria-labelledby="dictionary-standard-tab" tabindex="0">
+        <table data-table-type="record" aria-labelledby="dictionary-standard-tab">
+          <thead>
+            <tr>
+              <th scope="col" data-column-type="identifier">使用単語</th>
+              <th scope="col" data-column-type="identifier">変化形</th>
+              <th scope="col" data-column-type="text">意味</th>
+              <th scope="col" data-column-type="category">種別</th>
+              <th scope="col" data-column-type="category">内部使用</th>
+            </tr>
+          </thead>
+          <tbody>
+<!-- @standard-dictionary -->
+          </tbody>
+        </table>
+      </div>
+      <div id="dictionary-user-panel" role="tabpanel" aria-labelledby="dictionary-user-tab" tabindex="0" hidden>
+        <form id="word-form">
+          <label>使用単語<input id="word-key" data-ui-type="dictionary-field" data-ui-role="id" required></label>
+          <label>変化形<input id="word-variants" data-ui-type="dictionary-field" data-ui-role="id" placeholder="空白で区切る"></label>
+          <label>意味<input id="word-meaning" data-ui-type="dictionary-field"></label>
+          <label>正式名称<input id="word-full" data-ui-type="dictionary-field"></label>
+          <label>種別<input id="word-kind" data-ui-type="dictionary-field" placeholder="一般語"></label>
+          <button class="small" type="submit" id="word-submit" data-ui-type="dictionary-action">登録</button>
+          <button class="small" type="button" id="word-cancel" data-ui-type="dictionary-action" hidden>取消</button>
+          <button class="small danger" type="button" id="word-remove" data-ui-type="dictionary-action" hidden>削除</button>
+          <span role="alert" id="word-message"></span>
+        </form>
+        <table data-table-type="record" aria-labelledby="dictionary-user-tab">
+          <thead>
+            <tr>
+              <th scope="col" data-column-type="identifier">使用単語</th>
+              <th scope="col" data-column-type="identifier">変化形</th>
+              <th scope="col" data-column-type="text">意味</th>
+              <th scope="col" data-column-type="category">種別</th>
+            </tr>
+          </thead>
+          <tbody id="word-list">
+          </tbody>
+        </table>
+      </div>
+      <div id="dictionary-forbidden-panel" role="tabpanel" aria-labelledby="dictionary-forbidden-tab" tabindex="0" hidden>
+        <table data-table-type="record" aria-labelledby="dictionary-forbidden-tab">
+          <thead>
+            <tr>
+              <th scope="col" data-column-type="identifier">禁止語</th>
+              <th scope="col" data-column-type="identifier">代替語</th>
+              <th scope="col" data-column-type="text">日本語</th>
+              <th scope="col" data-column-type="text">理由</th>
+            </tr>
+          </thead>
+          <tbody>
+<!-- @forbidden-dictionary -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
   <section class="editor-panel" id="readme-panel" role="tabpanel" aria-labelledby="readme-tab" tabindex="0" hidden>
     <article class="readme-article"><!-- @editor-readme --></article>
   </section>
@@ -904,7 +1032,7 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
     <div class="decision-list">
       <div class="toolbar">
         <h2 id="decision-list-title">規則別の設計判断 <span class="mono" id="decision-count"></span></h2>
-        <small><code id="decision-standard"></code>（MISRA Consortium）・生成器独自基準</small>
+        <small><code id="decision-standard"></code>（MISRA Consortium）・BARR-C:2018・生成器独自基準</small>
       </div>
       <div class="table-wrap" role="region" aria-labelledby="decision-list-title">
         <table id="decision-rules" data-table-type="record" aria-label="規則別の設計判断">
@@ -1014,8 +1142,9 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
   <div class="dialog-title"><h2 id="group-validation-add-title">グループ検証を追加</h2></div>
   <form id="group-validation-form" class="dialog-body">
     <div class="field-grid">
-      <label>グループID <input id="group-validation-id" class="mono" required autofocus placeholder="thresholds"></label>
+      <label>グループID <input id="group-validation-id" aria-describedby="group-validation-type-preview" class="mono" required autofocus placeholder="thresholds"></label>
       <label>表示名 <input id="group-validation-label" required></label>
+      <div id="group-validation-type-preview" class="wide type-preview" role="status" hidden></div>
     </div>
     <p>グループIDはCの関数名と型名に使います。半角小文字・数字・アンダースコアで指定します。</p>
     <p id="group-validation-error" role="alert" hidden></p>
@@ -1040,6 +1169,7 @@ table[data-table-type="record"] td[data-tone="red"] {color:var(--color-red);font
         <p>最長の識別子<br><code id="identifier-longest"></code></p>
         <p>先頭が最も長く一致する組み合わせ<br><code id="identifier-first"></code><br><code id="identifier-second"></code></p>
         <p>生成したC/H内の異なる名前を、スコープをまたいで比較します。大文字と小文字は区別します。コンパイラとリンカの有効文字数を確認してください。</p>
+        <p>公開関数名は <code>modbus_</code> で始まります。レジスタの変数名は <code>modbus_get_</code>、<code>modbus_set_</code>、<code>modbus_clear_</code> の後ろにそのまま使います。</p>
       </details>
       <label>生成ファイル（C/H・JSON） <select id="code-selection" class="mono"></select></label>
     </div>
@@ -1129,7 +1259,7 @@ node tools/check-html.cjs product.html --out-dir generated</code></pre>
 </dialog>
 
 <!-- AI collaboration entry: #ai-guide. Canonical definition: #html-project-data. -->
-<script type="application/json" id="ui-components">{"output-action":{"description":"一括生成の出力先選択・ZIP保存・フォルダー出力"},"editor-tab":{"description":"編集画面と参照資料の切り替え"},"guide-link":{"description":"AIとの編集ガイドを開く"},"save-project":{"description":"HTMLに上書き保存して処理中の状態を示す"},"address-sort":{"description":"レジスタをアドレス順に並べ替える"}}</script>
+<script type="application/json" id="ui-components">{"dictionary-field":{"description":"ユーザー辞書の単語と属性を入力"},"dictionary-action":{"description":"ユーザー辞書の登録、更新、取消、削除"},"dictionary-edit":{"description":"ユーザー辞書の編集対象を選択"},"dictionary-tab":{"description":"表示する単語辞書の切り替え"},"output-action":{"description":"一括生成の出力先選択・ZIP保存・フォルダー出力"},"editor-tab":{"description":"編集画面と参照資料の切り替え"},"guide-link":{"description":"AIとの編集ガイドを開く"},"save-project":{"description":"HTMLに上書き保存して処理中の状態を示す"},"address-sort":{"description":"レジスタをアドレス順に並べ替える"}}</script>
 <script type="application/json" id="decision-table-rules">{"version":"0.1.0","columns":{"text":{"align":"left","mono":false},"identifier":{"align":"left","mono":true},"integer":{"align":"right","mono":true},"decimal":{"align":"right","mono":true},"category":{"align":"center","mono":false},"action":{"align":"center","mono":false}},"states":{"value":{"label":null,"final":true,"tone":null},"empty-string":{"label":"\"\"","final":true,"tone":"gray"},"not-applicable":{"label":"—","final":true,"tone":"gray"},"unused":{"label":"未使用","final":true,"tone":"gray"},"missing":{"label":"未記入","final":false,"tone":"red"},"undecided":{"label":"未決定","final":false,"tone":"red"},"error":{"label":"エラー","final":false,"tone":"red"}},"patterns":{"integer":"^[+−-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|0[xX][0-9a-fA-F]+)$","decimal":"^[+−-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\\.[0-9]+)?$"},"tolerancePx":1,"policy":{"COL":"error","ALIGN":"error","WIDTH":"error","WRAP":"error","LINE":"error","DATA":"error","FINAL":"error","EXCESS":"report","PENDING":"report","REVIEW":"manual"}}</script>
 <script id="modbus-design-decisions" type="application/json">
 {
@@ -1147,6 +1277,347 @@ node tools/check-html.cjs product.html --out-dir generated</code></pre>
     "design_acceptance": "設計上の許容",
     "tool_false_positive": "解析ツールの誤検知"
   },
+  "barr_rules": [
+    {
+      "rule": "1.2.a",
+      "category": "design_acceptance",
+      "target": "生成C/Hの行幅",
+      "design": "インデントを含めて原則1行80桁以内とする",
+      "reason": "小さな画面や左右に並べたコードを横スクロールせずに読みやすくするため",
+      "scenarios": [
+        {
+          "id": "long_operand",
+          "title": "長い識別子を含む行",
+          "given": {
+            "text": "改行後の行に、キャストや単項演算子を伴う場合もある単独のオペランド、引数を展開した関数の名前、case ラベル、または識別子だけのコメントが残る。",
+            "facts": {
+              "line_form": "long_operand"
+            }
+          },
+          "when": {
+            "text": "インデントを含む行の幅が80桁を超える。",
+            "facts": {
+              "over_80": true
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "識別子やキャストとその対象を分けず、この行だけ超過を許容する。"
+          }
+        },
+        {
+          "id": "long_declarator",
+          "title": "型と名前の宣言",
+          "given": {
+            "text": "引数を展開した後の戻り値の型と関数名、1つの引数の宣言、または単独の変数やメンバーの宣言が長い。",
+            "facts": {
+              "line_form": "long_declarator"
+            }
+          },
+          "when": {
+            "text": "インデントを含む行の幅が80桁を超える。",
+            "facts": {
+              "over_80": true
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "型と名前の対応を保つため、この行だけ超過を許容する。"
+          }
+        },
+        {
+          "id": "long_macro",
+          "title": "マクロ定義",
+          "given": {
+            "text": "マクロ名や定数式が長い。複数行のビットマスク定義では、定義の先頭行とマスク名が1つだけの継続行を対象とする。",
+            "facts": {
+              "line_form": "long_macro"
+            }
+          },
+          "when": {
+            "text": "インデントを含む行の幅が80桁を超える。",
+            "facts": {
+              "over_80": true
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "定義をひとまとまりで読めるよう、この行だけ超過を許容する。"
+          }
+        },
+        {
+          "id": "line_too_long",
+          "title": "許容条件に該当しない行",
+          "given": {
+            "text": "演算子の前や引数の区切りで改行できる場合など、いずれの許容条件にも該当しない。",
+            "facts": {
+              "line_form": "line_too_long"
+            }
+          },
+          "when": {
+            "text": "インデントを含む行の幅が80桁を超える。",
+            "facts": {
+              "over_80": true
+            }
+          },
+          "then": {
+            "decision": "action_required",
+            "reason": "生成器の改行位置を見直す。"
+          }
+        }
+      ],
+      "note": "式は外側から順に分割し、階層ごとに4スペース字下げする。演算子は継続行の先頭に置き、キャストとその対象は分けない。引数を展開するときは1行に1つずつ並べる。超過を許容した行と同じ式や関数でも、他の行には通常の整形を適用する。"
+    },
+    {
+      "rule": "1.4.b",
+      "category": "design_acceptance",
+      "target": "論理式の括弧",
+      "design": "同じ論理演算子の連鎖は各項の括弧を個別に検査する",
+      "reason": "途中の演算結果を順に括弧で囲むと、各条件の対応を追いにくくなるため",
+      "scenarios": [
+        {
+          "id": "logical_chain",
+          "title": "同じ論理演算子が続く場合",
+          "given": {
+            "text": "同じ論理演算子だけで複数の項をつないでいる。",
+            "facts": {
+              "same_logical_operator": true
+            }
+          },
+          "when": {
+            "text": "a && b && c のように、途中の演算結果を括弧で囲んでいない。",
+            "facts": {
+              "intermediate_parentheses": false
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "本生成器では一連の条件と解釈し、途中の結果を囲む括弧だけを省略できる。各項は個別に検査する。"
+          }
+        },
+        {
+          "id": "logical_mixed",
+          "title": "異なる論理演算子が混在する場合",
+          "given": {
+            "text": "&& と || を組み合わせている。",
+            "facts": {
+              "same_logical_operator": false
+            }
+          },
+          "when": {
+            "text": "a && b || c のように、異なる演算子の間でまとまりを示す括弧がない。",
+            "facts": {
+              "intermediate_parentheses": false
+            }
+          },
+          "then": {
+            "decision": "action_required",
+            "reason": "(a && b) || c のように、演算のまとまりを括弧で示す。"
+          }
+        },
+        {
+          "id": "logical_operand",
+          "title": "括弧が必要な項がある場合",
+          "given": {
+            "text": "論理式の項に、比較、否定、関数呼び出し、メンバー参照、添字による参照などがある。",
+            "facts": {
+              "operand_requires_parentheses": true
+            }
+          },
+          "when": {
+            "text": "a && !b && c のように、その項を括弧で囲んでいない。",
+            "facts": {
+              "operand_parentheses": false
+            }
+          },
+          "then": {
+            "decision": "action_required",
+            "reason": "a && (!b) && c のように、該当する項を括弧で囲む。"
+          }
+        }
+      ],
+      "note": "単独の識別子と定数は括弧を省略できる。読みやすさのために括弧を追加してもよい。FLOW-008 により、&& と || の右辺では括弧の有無にかかわらず関数を呼び出さない。"
+    },
+    {
+      "rule": "1.6.a",
+      "category": "design_acceptance",
+      "target": "キャストの根拠",
+      "design": "4種類の変換に共通の根拠を適用する",
+      "reason": "同じコメントの繰り返しを抑え、個別の確認が必要な変換を見つけやすくするため",
+      "scenarios": [
+        {
+          "id": "widening",
+          "title": "値域を保つ整数変換",
+          "given": {
+            "text": "整数をより幅の広い整数型または同じ整数型に変換する。",
+            "facts": {
+              "cast_form": "widening"
+            }
+          },
+          "when": {
+            "text": "uint16_t から uint32_t への変換のように、変換先が変換元の値域全体を表現できる。",
+            "facts": {
+              "value_verified": true
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "どの入力値も変換後に同じ値を保つ。"
+          }
+        },
+        {
+          "id": "masked",
+          "title": "値域を限定した整数の縮小",
+          "given": {
+            "text": "マスク処理や符号なし整数の右シフトで値域を限定してから、より幅の狭い整数型に変換する。",
+            "facts": {
+              "cast_form": "masked"
+            }
+          },
+          "when": {
+            "text": "0xFFU でマスクした結果を8ビット符号なし整数に変換する場合のように、処理後の値域が変換先に収まる。",
+            "facts": {
+              "value_verified": true
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "変換時に必要なビットが失われない。"
+          }
+        },
+        {
+          "id": "discard",
+          "title": "値の意図的な破棄",
+          "given": {
+            "text": "式の値を (void) で破棄する。",
+            "facts": {
+              "cast_form": "discard"
+            }
+          },
+          "when": {
+            "text": "(void)memmove(...) や (void)unused_arg のように、戻り値や未使用の引数の値を使わないことを明示している。",
+            "facts": {
+              "value_verified": true
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "式の評価を保ち、別の型の値として使うこともない。"
+          }
+        },
+        {
+          "id": "constant",
+          "title": "表現可能な定数の型指定",
+          "given": {
+            "text": "定数に対してキャストを行う。",
+            "facts": {
+              "cast_form": "constant"
+            }
+          },
+          "when": {
+            "text": "定数の値を変換先の型で正確に表現できるか、(void *)0 でヌルポインタを指定している。",
+            "facts": {
+              "value_verified": true
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "値を失わずに型を明示できる。ヌルポインタ定数の意味はC言語が定めている。"
+          }
+        },
+        {
+          "id": "missing_cast_reason",
+          "title": "個別の根拠が必要なキャスト",
+          "given": {
+            "text": "共通の根拠を適用できないキャストがある。",
+            "facts": {
+              "cast_form": "other"
+            }
+          },
+          "when": {
+            "text": "該当するキャストの安全性を説明するコメントがない。",
+            "facts": {
+              "reason_comment": false
+            }
+          },
+          "then": {
+            "decision": "action_required",
+            "reason": "変換元の値域やポインタの参照条件を踏まえ、正しく動作する根拠を記載する。"
+          }
+        }
+      ],
+      "note": "原規則は各キャストに対応するコメントを求める。本生成器では、上記4種類に限り共通の根拠で代替する。個別コメントの内容と適用条件はコードレビューで確認する。"
+    },
+    {
+      "rule": "7.1.g",
+      "category": "design_acceptance",
+      "target": "生成C/Hの変数名に含まれる数字",
+      "design": "数字が何を識別するかをレビューで確認する",
+      "reason": "型や配列長の変更で名前と宣言の意味がずれるのを防ぎ、機器や格納領域との対応を保つため",
+      "scenarios": [
+        {
+          "id": "variable_number_identifier",
+          "title": "機器やチャンネルなどの識別番号",
+          "given": {
+            "text": "channel_1_limit などの数字が機器、チャンネル、エラーコードなどを表す。",
+            "facts": {
+              "meaning": "identifier"
+            }
+          },
+          "when": {
+            "text": "数字を除くと対象を区別できない。",
+            "facts": {
+              "distinguishes_target": true
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "識別番号を残して仕様との対応を保つ。"
+          }
+        },
+        {
+          "id": "variable_number_storage",
+          "title": "型別の格納領域",
+          "given": {
+            "text": "s_modbus_ram_uint16 と s_modbus_ram_uint32 のように型ごとの格納領域が併存する。",
+            "facts": {
+              "meaning": "storage_type"
+            }
+          },
+          "when": {
+            "text": "数字を含む型名で参照先を区別する。",
+            "facts": {
+              "distinguishes_target": true
+            }
+          },
+          "then": {
+            "decision": "accepted",
+            "reason": "型別の格納領域を見分けるための数字を許容する。"
+          }
+        },
+        {
+          "id": "variable_number_redundant",
+          "title": "宣言と重複する数字",
+          "given": {
+            "text": "変数名に型のビット幅や配列の要素数が含まれる。",
+            "facts": {
+              "meaning": "declared_property"
+            }
+          },
+          "when": {
+            "text": "数字が宣言済みの情報を繰り返すだけで、対象の区別に不要である。",
+            "facts": {
+              "distinguishes_target": false
+            }
+          },
+          "then": {
+            "decision": "action_required",
+            "reason": "value16 は value とするなど、用途を表す名前に改める。"
+          }
+        }
+      ]
+    }
+  ],
   "generator_rules": [
     {
       "rule": "SIZE-01",
@@ -1161,7 +1632,7 @@ node tools/check-html.cjs product.html --out-dir generated</code></pre>
           "given": {
             "text": "通信書き込みの更新通知関数が、文数50と認知的複雑度25の両方を超える。",
             "facts": {
-              "function": "modbus_reg_update_notify_master_write",
+              "function": "modbus_register_update_notify_master_write",
               "statements_gt": 50,
               "cognitive_complexity_gt": 25
             }
@@ -1183,7 +1654,7 @@ node tools/check-html.cjs product.html --out-dir generated</code></pre>
           "given": {
             "text": "通信書き込みの更新通知関数が、文数50と認知的複雑度25の両方を超える。",
             "facts": {
-              "function": "modbus_reg_update_notify_master_write",
+              "function": "modbus_register_update_notify_master_write",
               "statements_gt": 50,
               "cognitive_complexity_gt": 25
             }
@@ -1255,17 +1726,17 @@ node tools/check-html.cjs product.html --out-dir generated</code></pre>
         },
         {
           "id": "public_busy_true",
-          "title": "BUSY判定の戻り値を利用側に公開する場合",
+          "title": "旧生成物でBUSY判定の戻り値を公開する場合",
           "given": {
-            "text": "BUSY拒否を有効にした項目があり、生成器が書き込みガードのヘッダーに判定関数と戻り値 MB_TRUE を公開している。",
+            "text": "旧版の生成器が、BUSY拒否を有効にした項目の判定関数と定数 MODBUS_TRUE を modbus_reg_busy_slave.h に公開している。",
             "facts": {
               "macro_type": "busy_callback_constant",
-              "macro_name": "MB_TRUE",
+              "macro_name": "MODBUS_TRUE",
               "busy_callback_declared": true
             }
           },
           "when": {
-            "text": "手書きの判定関数を含めずに生成したC/Hだけを検査すると、MB_TRUE が未使用と報告される。",
+            "text": "手書きの判定関数を含めずに生成したC/Hだけを検査すると、MODBUS_TRUE が未使用と報告される。",
             "facts": {
               "analysis_scope": "generated_only",
               "diagnostic": "unused_macro"
@@ -1317,7 +1788,7 @@ node tools/check-html.cjs product.html --out-dir generated</code></pre>
           }
         }
       ],
-      "note": "利用側はバッファの確保にサイズマクロを使い、書き込みを受け付けられないときはBUSY判定関数から MB_TRUE を返します。BUSY判定関数の宣言がない場合、この戻り値に対する許容は適用しません。 添字は予約領域も含めた管理表の先頭を0とします。名前や値が定義と一致しないマクロは対象外です。"
+      "note": "利用側はバッファの確保にサイズマクロを使います。MODBUS_TRUE の未使用を許容するのは、旧生成物で modbus_reg_busy_slave.h にBUSY判定関数と定数がある場合だけです。現在は modbus_reg_map_slave.h で定義し、生成コードでも使います。添字は予約領域も含めた管理表の先頭を0とします。名前や値が定義と一致しないマクロは対象外です。"
     },
     {
       "rule": "2.7",
@@ -1874,7 +2345,7 @@ node tools/check-html.cjs product.html --out-dir generated</code></pre>
           "id": "register_table_generated_only",
           "title": "レジスタ管理表を一つの関数だけが参照する場合",
           "given": {
-            "text": "生成器がレジスタ定義から管理表 g_reg_table_slave を作り、ファイル内に static const 配列として定義している。",
+            "text": "生成器がレジスタ定義から管理表 s_register_table_slave を作り、ファイル内に static const 配列として定義している。",
             "facts": {
               "object_role": "register_table"
             }
@@ -2003,7 +2474,7 @@ window.TechnicalTable = (() => {
     parent.append(node);
     return node;
   }
-  const decisionRules = [...catalog.rules, ...catalog.generator_rules];
+  const decisionRules = [...catalog.rules, ...catalog.barr_rules, ...catalog.generator_rules];
   const fallback = catalog.decisions[catalog.otherwise];
   document.getElementById("decision-count").textContent = decisionRules.length + "件";
   document.getElementById("decision-standard").textContent = catalog.standard;
@@ -2015,7 +2486,8 @@ window.TechnicalTable = (() => {
 
   for (const rule of decisionRules) {
     const row = table.tBodies[0].insertRow();
-    const label = catalog.rules.includes(rule) ? "Rule " + rule.rule : rule.rule;
+    const label = catalog.rules.includes(rule) ? "Rule " + rule.rule
+      : catalog.barr_rules.includes(rule) ? "BARR-C " + rule.rule : rule.rule;
     for (const value of [label, catalog.categories[rule.category], rule.target, rule.design, rule.reason]) {
       const cell = row.insertCell();
       cell.dataset.source = value;

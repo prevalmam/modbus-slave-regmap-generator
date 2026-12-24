@@ -37,6 +37,27 @@ def render(data, results, target):
 def finish(out):
     data, results = evaluate(out)
     render(data, results, out / "report.html")
+    width = data["families"]["barr"].get("line_width")
+    if width:
+        label = {"PASS":"OK", "FAIL":"NG"}.get(width["status"], width["status"])
+        print("BARR-C 1.2.a", label, "lines", width["lines"], "accepted", width["accepted"], "failed", width["failed"])
+    barr = data["families"]["barr"]
+    for key, check in (barr["language_checks"] | barr["brace_checks"] | barr["paren_checks"] | barr["cast_checks"]
+                       | barr["keyword_checks"] | barr["parameter_checks"] | barr["comment_checks"]
+                       | barr["spacing_checks"] | barr["byte_checks"] | barr["file_name_checks"]
+                       | barr["header_checks"] | barr["module_checks"] | barr["banner_checks"] | barr["type_checks"]
+                       | barr["width_checks"] | barr["sign_checks"] | barr["float_checks"]
+                       | barr["record_checks"] | barr["bool_checks"] | barr["function_name_checks"]
+                       | barr["variable_name_checks"] | barr["pointer_checks"] | barr["prefix_checks"]
+                       | barr["control_checks"]).items():
+        label = {"PASS":"OK", "FAIL":"NG"}.get(check["status"], check["status"])
+        print("BARR-C", key, label, "targets", check["targets"], "accepted", check.get("accepted", 0),
+              "failed", check["failed"], end=" (project policy)\n" if key in
+              ("3.3.c", "4.1.b", "4.3.c", "5.1.a", "5.2.a", "5.2.c", "5.4.b", "5.5.a", "5.6.a", "7.1.o") else "\n")
+    custom = data["families"]["custom"]
+    for key, check in (custom.get("storage_checks", {}) | custom.get("tag_checks", {})).items():
+        label = {"PASS":"OK", "FAIL":"NG"}.get(check["status"], check["status"])
+        print(key, label, "targets", check["targets"], "failed", check["failed"])
     print(data["status"],data["counts"],out / "report.html")
     return EXIT[data["status"]]
 

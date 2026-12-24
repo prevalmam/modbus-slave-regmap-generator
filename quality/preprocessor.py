@@ -3,13 +3,14 @@ import re
 from pathlib import Path
 
 from cases import HERE, read
+import float_checks
 
 
 def load_policy():
     policy = read(HERE / "preprocessor_rules.json")
     if policy != {
         "PP-001": {"directives": ["include", "define", "ifndef", "endif"], "guard_only": True},
-        "PP-002": {"constants_only": True, "casts": ["uint16_t", "uint32_t", "MB_BOOL", "modbus_write_result_t"]},
+        "PP-002": {"constants_only": True, "casts": ["uint16_t", "uint32_t", "modbus_bool_t", "modbus_write_result_t"]},
         "PP-003": {"system": ["stdint.h", "string.h"], "generated_headers": True},
         "NUM-002": {"forbidden": ["INTn_C", "UINTn_C", "INTMAX_C", "UINTMAX_C"]},
     }:
@@ -79,14 +80,16 @@ def constant_dependencies(expr, casts):
 def check_preprocessor(work, files, policy):
     allowed = {'"' + Path(p).name + '"' for p in files if p.endswith(".h")}
     allowed.update("<" + name + ">" for name in policy["PP-003"]["system"])
-    issues, guards, definitions = [], set(), {}
+    issues, guards, definitions = [], {}, {}
     names = (name.replace("n", "[1-9][0-9]*") for name in policy["NUM-002"]["forbidden"])
     forbidden = re.compile(r"\b(?:" + "|".join(names) + r")\b", re.ASCII)
 
-    def report(key, loc, message):
+    def report(key, loc, message, guard_header=None):
         name, line, source = loc
         issues.append(dict(diagnostic="preprocessor-" + key, custom=key, severity="error",
                            file=name, line=line, column=1, source=source, message=message))
+        if guard_header:
+            issues[-1]["guard_header"] = guard_header
 
     for path in sorted(files):
         name = Path(path).name
@@ -105,11 +108,11 @@ def check_preprocessor(work, files, policy):
             if (guard and len(lines) >= 3 and re.fullmatch(r"#\s*define\s+" + guard[1], lines[1][1])
                     and re.fullmatch(r"#\s*endif", lines[-1][1])):
                 if guard[1] in guards:
-                    report("PP-001", (name, n, line), "ヘッダーガード名が重複しています")
-                guards.add(guard[1])
+                    report("PP-001", (name, n, line), "ヘッダーガード名が重複しています", guard_header=name)
+                guards.setdefault(guard[1], name)
                 lines = lines[2:-1]
             else:
-                report("PP-001", (name, n, line), "ヘッダー全体を同名の #ifndef と #define、末尾の #endif で囲んでください")
+                report("PP-001", (name, n, line), "ヘッダー全体を同名の #ifndef と #define、末尾の #endif で囲んでください", guard_header=name)
         for n, line in lines:
             loc = (name, n, line)
             if not line.startswith("#"):
@@ -142,7 +145,7 @@ def check_preprocessor(work, files, policy):
         verified.update(ready)
     for key, (_, loc) in definitions.items():
         if key in guards:
-            report("PP-001", loc, "ヘッダーガードと同じ名前の定数です")
+            report("PP-001", loc, "ヘッダーガードと同じ名前の定数です", guard_header=guards[key])
         if key not in verified:
             report("PP-002", loc, "マクロには全体を括弧で囲んだ整数定数式を使ってください")
     return issues
@@ -150,6 +153,7 @@ def check_preprocessor(work, files, policy):
 
 # Source spelling is intentional. The AST alone cannot distinguish the
 # project's public type contract from compatible native C types.
+WIDTH, LENGTH, CHAR = WIDTH_RULES = ("5.2.a", "5.2.b", "5.2.c")
 WIDTH_POLICY = {
     "id": "TYPE-003", "header": "modbus_reg_map_slave.h",
     "aliases": {"modbus_uint8_t": "unsigned char", "modbus_float32_t": "float"},
@@ -157,30 +161,64 @@ WIDTH_POLICY = {
 }
 
 
-def check_width_types(work, files):
+def check_width_types(work, files, targets=None, float_targets=None):
     rule = WIDTH_POLICY
     aliases = {f"typedef {native} {alias};": alias for alias, native in rule["aliases"].items()}
-    forbidden = re.compile(r"\b(?:" + "|".join(rule["forbidden"]) + r")\b", re.ASCII)
+    forbidden = re.compile(r"\b(?:" + "|".join(rule["forbidden"]) + r"|u?int(?:_(?:fast|least)\d+|ptr|max)_t)\b", re.ASCII)
     issues, found, used = [], set(), set()
+    bad_float_alias = False
 
-    def reject(file, line, source, message):
+    if targets is not None:
+        targets.update(dict.fromkeys(WIDTH_RULES, len(files)))
+    if float_targets is not None:
+        float_targets[float_checks.RULE] = 0
+
+    def reject(file, line, source, message, linked=()):
         issues.append(dict(diagnostic="scalar-width", custom=rule["id"], severity="error",
+                           file=file, line=line, column=1, source=source, message=message,
+                           barr_rules=[WIDTH, *linked]))
+
+    def reject_char(file, line, source, message):
+        issues.append(dict(diagnostic="barr-c-" + CHAR, custom="BARR-C " + CHAR, severity="error",
                            file=file, line=line, column=1, source=source, message=message))
 
     for path in sorted(files):
         name = Path(path).name
-        for n, line in logical_lines((work / path).read_text(encoding="utf-8-sig")):
+        text = (work / path).read_text(encoding="utf-8-sig")
+        if float_targets is not None:
+            float_checks.check_tokens(text, name, float_targets, issues)
+        for n, line in logical_lines(text):
             if re.match(r"#\s*include\b", line):
                 continue
             code = " ".join(LEX.sub(" ", line).split())
             if name == rule["header"] and code in aliases and code not in found:
                 found.add(code)
             else:
-                used.update(set(TOKEN.findall(code)).intersection(aliases.values()))
+                if code not in aliases:
+                    used.update(set(TOKEN.findall(code)).intersection(aliases.values()))
+                linked = []
+                declares_float = code.startswith("typedef ") and code.endswith(" " + float_checks.ALIAS + ";")
+                if declares_float or re.search(r"\bfloat\b", code):
+                    linked.append(float_checks.RULE)
+                if re.search(r"\b(?:short|long)\b", code):
+                    linked.append(LENGTH)
+                if re.search(r"\b(?:signed|unsigned) char\b", code):
+                    linked.append(CHAR)
+                elif "char" in code:
+                    rest = re.sub(r"\bsizeof\s*\(\s*char\s*\)", "", code)
+                    if re.search(rf"\bchar\b(?!\s*(?:\*|{NAME}\s*\[))", rest):
+                        reject_char(name, n, line, "char は文字列用の配列・ポインタ・sizeof(char) に限定してください")
+                if declares_float:
+                    bad_float_alias = True
+                    reject(name, n, line, "modbus_float32_t はマップヘッダーで float として一度だけ定義してください", linked)
+                    continue
                 if not forbidden.search(code):
                     continue
-                reject(name, n, line, "数値には規定の幅付き型を使ってください")
+                reject(name, n, line, "数値には規定の幅付き型を使ってください", linked)
     for code in sorted(aliases.keys() - found):
+        if bad_float_alias and aliases[code] == float_checks.ALIAS:
+            continue  # Already diagnosed the malformed or misplaced typedef.
         if aliases[code] in used:
-            reject(rule["header"], 1, code, "規定の型定義を確認してください")
+            linked = [float_checks.RULE] if aliases[code] == float_checks.ALIAS else []
+            reject(rule["header"], 1, code, "規定の型定義を確認してください", linked)
     return issues

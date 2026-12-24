@@ -58,11 +58,13 @@ function editBitset(index: number | null, draft?: BitsetFormDraft) {
     bitsetId.value = draft.id; bitsetLabel.value = draft.label; bitsetWidth.value = draft.width;
     bitsetRows.replaceChildren(); draft.bits.forEach(appendBitsetBit);
   }
+  showTypePreview(bitsetId, "_bits_t");
   $("bitset-status").textContent = "";
   $("bitset-list").innerHTML = project.bitsetDefs.map((item, i) => `<li><button type="button" data-bitset-index="${i}" aria-pressed="${i === editedBitset}">${escapeHtml(item.label)} <code>${escapeHtml(item.id)}</code><code>${item.width} bit</code></button></li>`).join("") || "<li>登録済みのビット定義はありません。</li>";
   renderBitMasks();
 }
 
+bitsetId.addEventListener("input", () => showTypePreview(bitsetId, "_bits_t"));
 $("bitset-list").addEventListener("click", ({target}) => {
   if (!(target instanceof HTMLElement)) return;
   const button = target.closest<HTMLElement>("[data-bitset-index]");

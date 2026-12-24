@@ -11,7 +11,7 @@ function checkDecisionCoverage(html) {
   const matched = [];
   const sections = [
     ["11.1 MISRA C:2012", catalog.rules],
-    ["11.2 BARR-C:2018", []],
+    ["11.2 BARR-C:2018", catalog.barr_rules],
     ["11.3 独自規約", catalog.generator_rules],
     ["11.4 生成器固有の整合性検査", []]
   ];

@@ -13,7 +13,7 @@ test("distribution HTML contains only the public sample draft", () => {
   const drafts = [...html.matchAll(/<script\b[^>]*\bid="html-project-data"[^>]*>([\s\S]*?)<\/script>/gi)];
   assert.equal(drafts.length, 1);
   assert.equal(createHash("sha256").update(drafts[0][1]).digest("hex"),
-    "0135ad172ffe66fee52a50e4271f7f36e1560f594962afb76a9a668a30abfcb6",
+    "48054dbe30782482ad742c19492637d3986d43eafd1f2352bf6f4253cd67b8ff",
     "Unreviewed saved definition. Do not publish this HTML.");
   const {context} = inspectHtml(html);
   const plain = value => JSON.parse(JSON.stringify(value));

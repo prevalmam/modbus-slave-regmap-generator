@@ -1,6 +1,6 @@
 {
   "PP-001": {"directives": ["include", "define", "ifndef", "endif"], "guard_only": true},
-  "PP-002": {"constants_only": true, "casts": ["uint16_t", "uint32_t", "MB_BOOL", "modbus_write_result_t"]},
+  "PP-002": {"constants_only": true, "casts": ["uint16_t", "uint32_t", "modbus_bool_t", "modbus_write_result_t"]},
   "PP-003": {"system": ["stdint.h", "string.h"], "generated_headers": true},
   "NUM-002": {"forbidden": ["INTn_C", "UINTn_C", "INTMAX_C", "UINTMAX_C"]}
 }

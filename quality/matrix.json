@@ -23,6 +23,6 @@
   "access": ["RO", "RW", "WO", "internal"],
   "forbidden": {"RO":["busyReject","writeCheck"], "internal":["busyReject","writeCheck","groupValidate"]},
   "forms": ["scalar", "array", "named"],
-  "variants": ["OperationRequest", "SystemFlags", "SystemFlags32"],
+  "variants": ["operation_request", "system_flags", "system_flags_32"],
   "coverage_pairs": [["busyReject","writeCheck"], ["groupValidate","resetGroups"], ["type","access"]]
 }

@@ -11,11 +11,34 @@ import subprocess
 import sys
 import tempfile
 from cases import HERE, read
-from preprocessor import WIDTH_POLICY, check_width_types
+from preprocessor import WIDTH_POLICY, WIDTH_RULES, check_width_types
 from identifiers import POLICY as NAME_POLICY, check_names, check_similar_names
 from library_policy import load_library_policy
 from preprocessor import check_preprocessor, load_policy
-from comment_code import check_comments, load_comment_rule
+import comment_code
+import comment_tags
+import barr_control
+import source_bytes
+import spacing
+import file_names
+import header_checks
+import module_checks
+import file_banner
+import language_checks
+import type_names
+import signedness
+import float_checks
+import record_bytes
+import boolean_checks
+import function_names
+import variable_names
+import storage_checks
+import line_width
+import braces
+import parentheses
+import casts
+import keywords
+import parameters
 from decisions import cppcheck_fail_ids, confirmed_diagnostics
 from bitfields import check_bitfields, load_rule, verify_bitfields
 from enum_lookup import preprocess, verify_enums
@@ -54,6 +77,10 @@ def generate(specs, target):
     results = json.loads(proc.stdout)
     if set(results) != {s["id"] for s in specs}:
         raise ValueError("構成一覧と生成結果が一致しません")
+    for row in results.values():
+        if "error" in row and "file_names" in row:
+            # A rejected name cannot be written to disk for the normal scan.
+            row["file_name_analysis"] = file_names.analyze(row["file_names"])
     return results
 
 
@@ -331,7 +358,34 @@ class Engine:
         self.meta["numeric_rule"] = self.numeric_rule
         self.meta["library_policy"] = self.library_policy
         self.meta["preprocessor"] = load_policy()
-        self.meta["comment_rule"] = load_comment_rule()
+        self.meta["comment_rule"] = comment_code.load_comment_rule()
+        self.meta["comment_rules"] = list(comment_code.RULES)
+        self.meta["tag_rules"] = list(comment_tags.RULES)
+        self.meta["control_rules"] = list(barr_control.RULES)
+        self.meta["byte_rules"] = list(source_bytes.RULES)
+        self.meta["spacing_rules"] = list(spacing.RULES)
+        self.meta["file_name_rules"] = list(file_names.RULES)
+        self.meta["header_rules"] = list(header_checks.RULES)
+        self.meta["module_rules"] = list(module_checks.RULES)
+        self.meta["type_rules"] = list(type_names.RULES)
+        self.meta["width_rules"] = list(WIDTH_RULES)
+        self.meta["sign_rules"] = list(signedness.RULES)
+        self.meta["float_rules"] = list(float_checks.RULES)
+        self.meta["record_rules"] = list(record_bytes.RULES)
+        self.meta["bool_rules"] = list(boolean_checks.RULES)
+        self.meta["function_name_rules"] = list(function_names.RULES)
+        self.meta["variable_name_rules"] = list(variable_names.RULES)
+        self.meta["storage_rules"] = list(storage_checks.RULES)
+        self.meta["pointer_rules"] = list(storage_checks.POINTER_RULES)
+        self.meta["prefix_rules"] = list(storage_checks.PREFIX_RULES)
+        self.meta["banner_rules"] = list(file_banner.RULES)
+        self.meta["language_rules"] = list(language_checks.RULES)
+        self.meta["line_width"] = line_width.POLICY
+        self.meta["brace_rules"] = list(braces.RULES)
+        self.meta["paren_rules"] = list(parentheses.RULES)
+        self.meta["cast_rules"] = list(casts.RULES)
+        self.meta["keyword_rules"] = keywords.RULES
+        self.meta["parameter_rules"] = list(parameters.RULES)
         self.meta["return_rule"] = self.return_rule
         self.meta["width_policy"] = WIDTH_POLICY
         self.meta["identifiers"] = NAME_POLICY
@@ -349,7 +403,14 @@ class Engine:
             return self.scan(src, Path(d))
 
     def scan(self, src, work):
-        manifest = read(src / "modbus_manifest.json")
+        manifest_path = src / "modbus_manifest.json"
+        names = file_names.manifest_names(manifest_path)
+        result = file_names.analyze(names)
+        if result["issues"]:
+            result.update(analysis="FILE_NAME_FAIL", syntax="NOT_RUN", input_count=len(names),
+                          manifest_sha256=digest(manifest_path))
+            return result
+        manifest = read(manifest_path)
         info = slave.prepare(src, work)
         inputs = info["files"]
         if {Path(x).name for x in inputs} != {p.name for p in src.iterdir() if p.suffix in (".c",".h")}:
@@ -358,37 +419,81 @@ class Engine:
         if digest(catalog) != manifest["files"][catalog.name]["sha256"]:
             raise ValueError("設計判断のハッシュ不一致")
         units = [x for x in inputs if x.endswith(".c")]
-        result = {"manifest":info["body_sha256"], "units":len(units), "input_count":len(inputs),
-                  "issues":[], "outside":{}, "syntax":"PASS", "analysis":"INCOMPLETE"}
+        result.update(manifest=info["body_sha256"], units=len(units), input_count=len(inputs),
+                      outside={}, syntax="PASS", analysis="INCOMPLETE")
+        result["issues"] = source_bytes.check_bytes(work, inputs)
+        result["byte_targets"] = dict.fromkeys(source_bytes.RULES, len(inputs))
+        result["banner_targets"] = dict.fromkeys(file_banner.RULES, len(inputs))
+        result["issues"].extend(file_banner.check_banners(work, inputs))
+        result["tag_targets"] = {}
+        result["comment_tags"] = []
+        result["issues"].extend(comment_tags.check_tags(
+            work, inputs, result["tag_targets"], result["comment_tags"]))
+        result["spacing_targets"] = dict.fromkeys(spacing.RULES, 0)
+        result["issues"].extend(spacing.check_spacing(work, inputs, result["spacing_targets"]))
+        result["width_targets"] = {}
+        result["float_targets"] = {}
+        result["issues"].extend(check_width_types(work, inputs, result["width_targets"], result["float_targets"]))
+        result["function_name_targets"] = {}
+        function_hits = function_names.check_functions(work, inputs, result["function_name_targets"])
+        result["issues"].extend(function_hits)
+        result["variable_name_targets"] = {}
+        variable_hits = variable_names.check_variables(work, inputs, result["variable_name_targets"])
+        result["issues"].extend(variable_hits)
         # Reject unapproved includes before invoking any preprocessing tool.
-        result["issues"] = check_preprocessor(work, inputs, self.meta["preprocessor"])
-        if result["issues"]:
-            result.update(analysis="PP_FAIL", syntax="NOT_RUN")
+        preprocessor_hits = check_preprocessor(work, inputs, self.meta["preprocessor"])
+        result["issues"].extend(preprocessor_hits)
+        result["header_targets"] = {}
+        result["issues"].extend(header_checks.check_headers(
+            work, inputs, preprocessor_hits, result["header_targets"]))
+        result["type_targets"] = dict.fromkeys(type_names.RULES, 0)
+        result["module_targets"] = {}
+        result["issues"].extend(module_checks.check_includes(
+            work, inputs, preprocessor_hits, result["module_targets"]))
+        name_hits = []
+        if not preprocessor_hits:
+            project = read(src / "input.json")
+            name_hits = check_names(work, inputs, project)
+            result["issues"].extend(name_hits)
+        result["language_targets"] = {}
+        language_hits = language_checks.check_language(
+            work, inputs, result["issues"], result["language_targets"])
+        result["issues"].extend(language_hits)
+        if preprocessor_hits or language_hits:
+            result.update(analysis="PP_FAIL" if preprocessor_hits else "LANGUAGE_FAIL", syntax="NOT_RUN")
             return result
-        project = read(src / "input.json")
-        result["issues"] = check_names(work, inputs, project)
-        if result["issues"]:
+        if name_hits or function_hits or variable_hits:
             result.update(analysis="NAME_FAIL", syntax="NOT_RUN")
             return result
         proc = check_c89(self.clang, work, units)
-        sources = {p:(work / p).read_text(encoding="utf-8").splitlines() for p in inputs}
-        result["issues"].extend(function_qualifier_findings(proc.stderr, sources))
+        # str.splitlines() also splits on FF, which is not a C line ending.
+        sources = {}
+        for name in inputs:
+            with (work / name).open(encoding="utf-8") as stream:
+                sources[name] = [line.removesuffix("\n") for line in stream]
+        qualifier_hits = function_qualifier_findings(proc.stderr, sources)
+        result["issues"].extend(qualifier_hits)
         if proc.returncode:
             text = proc.stderr.decode("utf-8", "replace")
             if "error:" not in text or "file not found" in text or "clang: error:" in text:
                 raise ValueError(text[:3000] or "Clang failed")
             result.update(syntax="FAIL", syntax_error=text[:3000])
-            if qualifier_exit_matches(proc, result["issues"]):
+            if qualifier_exit_matches(proc, qualifier_hits):
                 result["analysis"] = "QUALIFIER_FAIL"
             elif result["issues"]:
                 # Keep other errors visible even after long source excerpts.
                 result["syntax_error"] = text
             return result
-        result["issues"].extend(check_width_types(work, inputs))
+        result["line_count"] = sum(len(lines) for lines in sources.values())
+        result["issues"].extend(line_width.check_lines(sources, self.meta["preprocessor"]["PP-002"]["casts"]))
         result["issues"].extend(check_similar_names(work, inputs))
         result["issues"].extend(check_stdarg(work, inputs))
-        result["issues"].extend(check_comments(work, inputs, self.meta["comment_rule"]))
+        result["comment_targets"] = dict.fromkeys(comment_code.RULES, 0)
+        result["issues"].extend(comment_code.check_comments(
+            work, inputs, self.meta["comment_rule"], result["comment_targets"]))
         result["issues"].extend(check_octal(work, inputs, self.numeric_rule))
+        result["issues"].extend(keywords.check_keywords(sources))
+        result["keyword_targets"] = dict.fromkeys(keywords.RULES, len(inputs))
         if len(units) != 1:
             raise ValueError("Generator checks require one generated translation unit")
         expanded = preprocess(self.clang, work, units[0])
@@ -396,15 +501,41 @@ class Engine:
             self.clang, work, units[0], project, self.generator_rules, expanded)
         result["generator_checks"] = evidence
         result["input_sha256"] = digest(src / "input.json")
+        result["brace_targets"] = dict.fromkeys(braces.RULES, 0)
+        result["paren_targets"] = dict.fromkeys(parentheses.RULES, 0)
+        result["cast_targets"] = dict.fromkeys(casts.RULES, 0)
+        result["parameter_targets"] = dict.fromkeys(parameters.RULES, 0)
+        result["control_targets"] = dict.fromkeys(barr_control.RULES, 0)
+        result["sign_targets"] = {}
+        result["record_targets"] = {}
+        result["bool_targets"] = {}
+        result["storage_targets"] = {}
+        result["pointer_targets"] = {}
+        result["prefix_targets"] = {}
+        result["header_targets"][header_checks.STORAGE] = 0
+        result["module_targets"].update({module_checks.ORDER:0, module_checks.PUBLIC:0})
         result["issues"].extend(check_bitfields(self.clang, work, units, inputs, self.type_rule,
-                                                self.short_circuit_rule, self.break_rule, self.library_policy, self.return_rule))
+                                                self.short_circuit_rule, self.break_rule, self.library_policy,
+                                                self.return_rule, result["brace_targets"], result["paren_targets"],
+                                                result["cast_targets"], result["parameter_targets"],
+                                                result["control_targets"], header_targets=result["header_targets"],
+                                                module_targets=result["module_targets"],
+                                                type_targets=result["type_targets"],
+                                                sign_targets=result["sign_targets"],
+                                                float_targets=result["float_targets"],
+                                                record_targets=result["record_targets"],
+                                                bool_targets=result["bool_targets"],
+                                                storage_targets=result["storage_targets"],
+                                                pointer_targets=result["pointer_targets"],
+                                                prefix_targets=result["prefix_targets"]))
         result["issues"].extend(issues)
         if verified:
             result["verified_enums"] = verified
         if self.tidy:
             result["issues"].extend(check_linkage(self.tidy, work, units))
-        invoke(self.exe, work, self.flags, units, config=True)
-        version, errors = invoke(self.exe, work, self.flags, units, slave=True)
+        analysis_units = module_checks.cppcheck_units(work, inputs, units)
+        invoke(self.exe, work, self.flags, analysis_units, config=True)
+        version, errors = invoke(self.exe, work, self.flags, analysis_units, slave=True)
         if version != self.version:
             raise ValueError("Cppcheck version changed")
         seen = {Path(e.find("location").get("file")).as_posix() for e in errors if e.get("id") == "slave_flow-input"}
@@ -441,6 +572,8 @@ class Engine:
                 continue
             if not merge_unused(unused, issue, e.findtext("symbol"), lines):
                 result["issues"].append(issue)
+        parentheses.merge_misra(result["issues"])
+        signedness.merge_misra(result["issues"])
         result["issues"].sort(key=lambda x:(x["diagnostic"], x["file"], x["line"], x["column"], x["message"]))
         return result
 

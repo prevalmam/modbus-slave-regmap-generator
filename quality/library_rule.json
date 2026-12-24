@@ -12,27 +12,29 @@
       "purpose": "データのコピーと格納表現の受け渡し",
       "condition": "コピー元とコピー先の両方で指定バイト数が有効範囲に収まること",
       "uses": {
-        "get_\\w+_copy": "memmove\\(dst,src,len\\)",
-        "set_\\w+": "memmove\\((?:temp,value,len|ram,temp,sizeof\\(temp\\))\\)",
-        "reset_entry": "memmove\\(&g_mb_ram_(uint16|uint32|float|string)\\[entry->value_index\\],&g_mb_default_\\1\\[entry->value_index\\],entry->size\\)",
-        "modbus_reg_nvm_capture_if_changed": "memmove\\(&dst\\[entry->nvm_offset\\],modbus_reg_bytes\\(entry\\),entry->size\\)",
-        "nvm_restore_entry": "memmove\\((?:\\(modbus_uint8_t\\*\\)&raw,data,sizeof\\(raw\\)|modbus_reg_bytes\\(entry\\),data,entry->size)\\)",
-        "validate_(?:u16|u32|float)_data": "memmove\\(\\(modbus_uint8_t\\*\\)&value,&data\\[\\(uint16_t\\)\\(i\\*\\(uint16_t\\)sizeof\\((?:uint16_t|uint32_t|modbus_float32_t)\\)\\)\\],sizeof\\(value\\)\\)",
-        "append_read_entry": "memmove\\(\\(modbus_uint8_t\\*\\)&v,&src\\[j\\*4U\\],sizeof\\(v\\)\\)",
-        "decode_(?:float|uint16|uint32)_entry": "memmove\\((?:&after_value\\[i\\*sizeof\\((decoded|value16|value32)\\)\\],\\(modbus_uint8_t\\*\\)&\\1,sizeof\\(\\1\\)|\\(modbus_uint8_t\\*\\)&decoded,\\(modbus_uint8_t\\*\\)&wire_bits,sizeof\\(decoded\\))\\)",
-        "decode_string_entry": "memmove\\(after_value,data,entry->size\\)",
-        "load_write_u16": "memmove\\(\\(modbus_uint8_t\\*\\)&value,source,sizeof\\(value\\)\\)",
-        "run_user_write_check": "memmove\\(\\(modbus_uint8_t\\*\\)&?(?:(current_(?:value|data)),modbus_reg_bytes\\(entry\\),sizeof\\(\\1\\)|(new_(?:value|data)),after_value,sizeof\\(\\2\\))\\)",
-        "validate_write_groups": "memmove\\(\\(modbus_uint8_t\\*\\)&?validation_copy\\.(\\w+),plan->snapshot\\.\\1,sizeof\\(validation_copy\\.\\1\\)\\)",
-        "commit_write_values": "memmove\\(ram,after_value,entry->size\\)"
+        "modbus_get_\\w+_copy": "memmove\\(p_destination,p_source,length\\)",
+        "modbus_set_\\w+": "memmove\\((?:temporary,p_value,length|p_ram,temporary,sizeof\\(temporary\\))\\)",
+        "reset_entry": "memmove\\(&s_modbus_ram_(uint16|uint32|float|string)\\[p_entry->value_index\\],&s_modbus_default_\\1\\[p_entry->value_index\\],p_entry->size\\)",
+        "modbus_register_nvm_capture_if_changed": "memmove\\(&p_destination\\[p_entry->nvm_offset\\],modbus_register_bytes\\(p_entry\\),p_entry->size\\)",
+        "nvm_restore_entry": "memmove\\((?:\\(modbus_uint8_t\\*\\)&raw,p_data,sizeof\\(raw\\)|modbus_register_bytes\\(p_entry\\),p_data,p_entry->size)\\)",
+        "validate_(?:uint16|uint32|float)_data": "memmove\\(\\(modbus_uint8_t\\*\\)&value,&p_data\\[\\(uint16_t\\)\\(element_index\\*\\(uint16_t\\)sizeof\\((?:uint16_t|uint32_t|modbus_float32_t)\\)\\)\\],sizeof\\(value\\)\\)",
+        "append_read_entry": "memmove\\(\\(modbus_uint8_t\\*\\)&raw_value,&p_source\\[element_index\\*4U\\],sizeof\\(raw_value\\)\\)",
+        "decode_uint16_entry": "memmove\\(&p_after_value\\[element_index\\*sizeof\\(value\\)\\],\\(constmodbus_uint8_t\\*\\)&value,sizeof\\(value\\)\\)",
+        "decode_uint32_entry": "memmove\\(&p_after_value\\[element_index\\*sizeof\\(value\\)\\],\\(constmodbus_uint8_t\\*\\)&value,sizeof\\(value\\)\\)",
+        "decode_float_entry": "memmove\\((?:&p_after_value\\[element_index\\*sizeof\\(decoded\\)\\],\\(modbus_uint8_t\\*\\)&decoded,sizeof\\(decoded\\)|\\(modbus_uint8_t\\*\\)&decoded,\\(constmodbus_uint8_t\\*\\)&wire_bits,sizeof\\(decoded\\))\\)",
+        "decode_string_entry": "memmove\\(p_after_value,p_data,p_entry->size\\)",
+        "load_write_uint16": "memmove\\(\\(modbus_uint8_t\\*\\)&value,p_source,sizeof\\(value\\)\\)",
+        "run_user_write_check": "memmove\\(\\(modbus_uint8_t\\*\\)&?(?:(current_(?:value|data)),modbus_register_bytes\\(p_entry\\),sizeof\\(\\1\\)|(new_(?:value|data)),p_after_value,sizeof\\(\\2\\))\\)",
+        "validate_write_groups": "memmove\\(\\(modbus_uint8_t\\*\\)&?validation_copy\\.(\\w+),p_plan->snapshot\\.p_\\1,sizeof\\(validation_copy\\.\\1\\)\\)",
+        "commit_write_values": "memmove\\(p_ram,p_after_value,p_entry->size\\)"
       }
     },
     "memset": {
       "purpose": "固定長文字列とNVM保存イメージの初期化",
       "condition": "文字列の作業領域は 0、NVM保存イメージは 0xFF で埋める",
       "uses": {
-        "set_\\w+": "memset\\(temp,0,sizeof\\(temp\\)\\)",
-        "modbus_reg_nvm_capture_if_changed": "memset\\(dst,0xFF,\\(uint16_t\\)NVM_TOTAL_SIZE\\)"
+        "modbus_set_\\w+": "memset\\(temporary,0,sizeof\\(temporary\\)\\)",
+        "modbus_register_nvm_capture_if_changed": "memset\\(p_destination,0xFF,\\(uint16_t\\)NVM_TOTAL_SIZE\\)"
       }
     }
   }

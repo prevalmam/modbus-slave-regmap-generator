@@ -26,7 +26,7 @@ def arrays(project):
                 yield row, n
 
 
-def functions(code, signature=r"\b((?:get|set)_\w+) \( uint16_t index(?: , \w+ value)? \) \{ "):
+def functions(code, signature):
     # Preprocessed C tokens contain spaces between operators. Match the
     # generated accessor signatures and balance the braces in each body.
     braces = re.compile(r" [{}](?= )")
@@ -35,7 +35,7 @@ def functions(code, signature=r"\b((?:get|set)_\w+) \( uint16_t index(?: , \w+ v
         for brace in braces.finditer(code, m.end() - 1):
             depth += 1 if brace[0] == " {" else -1
             if not depth:
-                yield m[1], code[m.end():brace.start()]
+                yield m, code[m.end():brace.start()]
                 break
 
 
@@ -48,10 +48,10 @@ def guarded(body, n, setter):
     test = f"index < {n}U"
     if guard != test:
         if not setter or guard not in (
-                f"( {test} ) && ( value < = max )",
-                f"( {test} ) && ( value > = min )",
-                f"( {test} ) && ( value > = min ) && ( value < = max )",
-                f"( {test} ) && ! ( ( value < min ) | | ( value > max ) )"):
+                f"( {test} ) && ( value < = maximum )",
+                f"( {test} ) && ( value > = minimum )",
+                f"( {test} ) && ( value > = minimum ) && ( value < = maximum )",
+                f"( {test} ) && ! ( ( value < minimum ) | | ( value > maximum ) )"):
             return False
     # Do not accept code that moves memory accesses below the closing brace.
     depth = 1
@@ -62,50 +62,65 @@ def guarded(body, n, setter):
     return False
 
 
+def function_location(lines, name):
+    # Prefer the definition. Also locate older generated code or a callback call.
+    for suffix in (r" \(", r"\("):
+        marker = re.compile(r"\b" + re.escape(name) + suffix)
+        for i, line in enumerate(lines, 1):
+            if marker.search(line):
+                return i, line
+    return 1, ""
+
+
 def check_arrays(path, project, expanded, policies):
     issues = []
     lines = path.read_text(encoding="utf-8").splitlines()
     counts = {"GEN-002": 0, "GEN-003": 0}
 
-    def reject(rule, needle, message):
-        line, text = next(((i, s) for i, s in enumerate(lines, 1) if needle in s), (1, ""))
+    def reject(rule, name, message):
+        line, text = function_location(lines, name)
         spec = policies[rule]
         issues.append(dict(diagnostic=spec["check"], custom=rule, file=path.name,
                            line=line, column=1, severity=spec["severity"], source=text, message=message))
 
     index = {}
-    for name, body in functions(expanded):
-        index.setdefault(name, []).append(body)
-    table = re.search(r"g_reg_table_slave \[ [^\]]+ \] = \{ (.*?) \} ;", expanded)
+    accessors = r"\b(modbus_(?:get|set)_\w+) \( ((?:const )?uint16_t index(?: , [\w ]+ value)?) \) \{ "
+    for match, body in functions(expanded, accessors):
+        index.setdefault(match[1], []).append((match[2], body))
+    table = re.search(r"s_register_table_slave \[ [^\]]+ \] = \{ (.*?) \} ;", expanded)
     entries = re.findall(r"\{ ([^{}]*) \}", table[1]) if table else []
     for row, n in arrays(project):
-        name, typ = row["name"], row["type"]
+        name = row["name"]
+        typ = "modbus_float32_t" if row["type"] == "float" else row["type"]
         counts["GEN-002"] += 1
-        for fn in ("get_" + name, "set_" + name, "get_" + name + "_default"):
+        for fn in ("modbus_get_" + name, "modbus_set_" + name, "modbus_get_" + name + "_default"):
             bodies = index.pop(fn, [])
-            if len(bodies) != 1 or not guarded(bodies[0], n, fn.startswith("set_")):
-                reject("GEN-002", fn + "(", f"{fn} のアクセス条件を index < {n}U と照合してください")
+            setter = fn.startswith("modbus_set_")
+            args = "const uint16_t index" + (f" , const {typ} value" if setter else "")
+            if (len(bodies) != 1 or bodies[0][0] != args or
+                    expanded.count(f" {fn} ( {args} ) ;") != 1 or not guarded(bodies[0][1], n, setter)):
+                reject("GEN-002", fn, f"{fn} の仮引数とアクセス条件 index < {n}U を照合してください")
         if not row["writeCheck"]:
             continue
         counts["GEN-003"] += 1
         callback = "modbus_user_write_check_" + name
-        kind = {"uint16_t": "UINT16", "uint32_t": "UINT32", "float": "FLOAT"}[typ]
-        typ = "modbus_float32_t" if typ == "float" else typ
-        signature = tokens(f"{callback}(const {typ} current_value[], const {typ} new_value[], uint16_t count);")
+        kind = {"uint16_t": "UINT16", "uint32_t": "UINT32", "float": "FLOAT"}[row["type"]]
+        signature = tokens(f"extern modbus_write_result_t {callback}(const {typ} * const p_current_value, "
+                           f"const {typ} * const p_new_value, const uint16_t count);")
         # The case index comes from the active macro expansion, NOT the JSON
         # row position (which can differ for internal or reordered registers).
         branch = re.search(
-            rf"case \( (\d+) \) : \{{ {typ} current_value \[ {n}U \] ; {typ} new_value \[ {n}U \] ; "
-            rf"[^{{}}]*?result = {callback} \( current_value , new_value , entry - > length \) ; break ; \}}", expanded)
+            rf"case \( (\d+)U \) : \{{ {typ} current_value \[ {n}U \] ; {typ} new_value \[ {n}U \] ; "
+            rf"[^{{}}]*?result = {callback} \( current_value , new_value , p_entry - > length \) ; \}} break ;", expanded)
         valid = False
         if branch and int(branch[1]) < len(entries):
             entry = entries[int(branch[1])]
-            valid = (entry.startswith(str(int(row["address"])) + " , ") and
-                     f" , REG_TYPE_{kind}_ARRAY , {n} , " in entry)
+            valid = (entry.startswith(str(int(row["address"])) + "U , ") and
+                     f" , REGISTER_TYPE_{kind}_ARRAY , {n}U , " in entry)
         if not valid or expanded.count(signature) != 1 or expanded.count(f" {callback} ( ") != 2:
-            reject("GEN-003", callback + "(", f"{name} の書き込み検査の型・配列長・管理表・件数を確認してください")
+            reject("GEN-003", callback, f"{name} の書き込み検査の型・配列長・管理表・件数を確認してください")
     for fn in index:
-        reject("GEN-002", fn + "(", "入力定義に対応しない配列アクセサです")
+        reject("GEN-002", fn, "入力定義に対応しない配列アクセサです")
     return issues, counts
 
 
@@ -113,26 +128,26 @@ def check_string_copies(path, project, expanded, policy):
     # Require the guard and the sole variable-length copy in the same block.
     # Fixed-length copies of the whole (zero-padded) field remain unconditional.
     definitions = {}
-    for name, body in functions(expanded, r"\bint16_t ((?:get|set)_\w+) \( [^;{}]*? \) \{ "):
-        definitions.setdefault(name, []).append(body)
+    for match, body in functions(expanded, r"\bint16_t (modbus_(?:get|set)_\w+) \( [^;{}]*? \) \{ "):
+        definitions.setdefault(match[1], []).append(body)
     issues = []
     count = 0
     for row in project["registers"]:
         if row["type"] != "string":
             continue
         name = row["name"]
-        for fn, args in ((f"get_{name}_copy", "dst, src"), (f"set_{name}", "temp, value")):
+        for fn, args in ((f"modbus_get_{name}_copy", "p_destination, p_source"), (f"modbus_set_{name}", "temporary, p_value")):
             count += 1
             copies = definitions.get(fn, [])
-            guard = tokens(f"if (len > 0U) {{ (void)memmove({args}, len); }}")
+            guard = tokens(f"if (length > 0U) {{ (void)memmove({args}, length); }}")
             if (len(copies) == 1 and guard in copies[0] and
-                    len(re.findall(r"\bmemmove \( [^;{}]*? , len \)", copies[0])) == 1):
+                    len(re.findall(r"\bmemmove \( [^;{}]*? , length \)", copies[0])) == 1):
                 continue
             lines = path.read_text(encoding="utf-8").splitlines()
-            line, text = next(((i, s) for i, s in enumerate(lines, 1) if fn + "(" in s), (1, ""))
+            line, text = function_location(lines, fn)
             issues.append(dict(diagnostic=policy["check"], custom=policy["id"], file=path.name,
                                line=line, column=1, severity=policy["severity"], source=text,
-                               message=f"{fn} の可変長コピーは len > 0U のときだけ行ってください"))
+                               message=f"{fn} の可変長コピーは length > 0U のときだけ行ってください"))
     return issues, count
 
 

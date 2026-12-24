@@ -1,32 +1,38 @@
-type EditorTab = "register" | "enum" | "bitset" | "length" | "group-validation" | "reset-group" | "readme" | "decisions";
-const editorTabs: readonly EditorTab[] = ["register", "enum", "bitset", "length", "group-validation", "reset-group", "readme", "decisions"];
+type EditorTab = "register" | "enum" | "bitset" | "length" | "group-validation" | "reset-group" | "dictionary" | "readme" | "decisions";
+const editorTabs: readonly EditorTab[] = ["register", "enum", "bitset", "length", "group-validation", "reset-group", "dictionary", "readme", "decisions"];
 
-function showEditorTab(active: EditorTab) {
-  for (const name of editorTabs) {
-    const tab = $(name + "-tab");
-    tab.setAttribute("aria-selected", String(name === active));
-    tab.tabIndex = name === active ? 0 : -1;
-    $(name + "-panel").hidden = name !== active;
-  }
-}
-
-for (const name of editorTabs) {
-  const tab = $(name + "-tab");
-  tab.addEventListener("click", () => showEditorTab(name));
-  tab.addEventListener("keydown", event => {
-    let next: EditorTab;
-    switch (event.key) {
-      case "Home": next = "register"; break;
-      case "End": next = editorTabs[editorTabs.length - 1]; break;
-      case "ArrowLeft":
-      case "ArrowRight": next = editorTabs[(editorTabs.indexOf(name) + (event.key === "ArrowLeft" ? editorTabs.length - 1 : 1)) % editorTabs.length]; break;
-      default: return;
+function bindTabs<T extends string>(tabs: readonly T[]) {
+  function showTab(active: T) {
+    for (const name of tabs) {
+      const tab = $(name + "-tab");
+      tab.setAttribute("aria-selected", String(name === active));
+      tab.tabIndex = name === active ? 0 : -1;
+      $(name + "-panel").hidden = name !== active;
     }
-    event.preventDefault();
-    showEditorTab(next);
-    $(next + "-tab").focus();
-  });
+  }
+
+  for (const name of tabs) {
+    const tab = $(name + "-tab");
+    tab.addEventListener("click", () => showTab(name));
+    tab.addEventListener("keydown", event => {
+      let next: T;
+      switch (event.key) {
+        case "Home": next = tabs[0]; break;
+        case "End": next = tabs[tabs.length - 1]; break;
+        case "ArrowLeft":
+        case "ArrowRight": next = tabs[(tabs.indexOf(name) + (event.key === "ArrowLeft" ? tabs.length - 1 : 1)) % tabs.length]; break;
+        default: return;
+      }
+      event.preventDefault();
+      showTab(next);
+      $(next + "-tab").focus();
+    });
+  }
+  return showTab;
 }
+
+const showEditorTab = bindTabs(editorTabs);
+bindTabs(["dictionary-standard", "dictionary-user", "dictionary-forbidden"]);
 
 const enumId = $("enum-id", HTMLInputElement);
 const enumLabel = $("enum-label", HTMLInputElement);
@@ -92,10 +98,12 @@ function editEnum(index: number | null, draft?: EnumFormDraft) {
     enumMembers.replaceChildren();
     draft.members.forEach(appendEnumMember);
   }
+  showTypePreview(enumId, "_t");
   enumStatus("");
   renderEnumList();
 }
 
+enumId.addEventListener("input", () => showTypePreview(enumId, "_t"));
 enumList.addEventListener("click", ({target}) => {
   if (!(target instanceof HTMLElement)) return;
   const button = target.closest<HTMLButtonElement>("[data-enum-index]");

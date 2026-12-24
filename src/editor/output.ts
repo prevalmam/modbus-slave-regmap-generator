@@ -37,7 +37,7 @@ function outputFacts(files: GeneratedFiles, owners: Map<string, AccessOwner>, de
       const where = {header, line: i + 1};
       const fn = /^(?:extern\s+)?\w+\s+(\w+)\s*\(/.exec(line)?.[1];
       if (fn) {
-        if (fn.startsWith("modbus_user_") || fn === "ModbusPort_RequestSend") {
+        if (fn.startsWith("modbus_user_") || fn === "modbus_port_request_send") {
           integration_hooks.push({name: fn, ...where});
         } else if (area === "register" || area === "nvm" || area === "parser") {
           if (area === "register" && !owners.has(fn)) throw Error("アクセサの対応を確認できません。 " + fn);
@@ -47,13 +47,13 @@ function outputFacts(files: GeneratedFiles, owners: Map<string, AccessOwner>, de
       const macro = /^#define\s+(\w+)\s+(.+)$/.exec(line);
       if (!macro) continue;
       const [, name, expression] = macro;
-      const size = area === "register" && /^MODBUS_(\w+)_(MAX_LENGTH|BUFFER_SIZE)$/.exec(name);
-      const owner = size ? owners.get("get_" + size[1] + "_copy") : undefined;
-      const index = area === "index" && /^\((0|[1-9]\d*)\)$/.exec(expression);
+      const size = area === "register" && /^MODBUS_(\w+)_(MAXIMUM_LENGTH|BUFFER_SIZE)$/.exec(name);
+      const owner = size ? owners.get("modbus_get_" + size[1].toLowerCase() + "_copy") : undefined;
+      const index = area === "index" && /^\((0|[1-9]\d*)U\)$/.exec(expression);
       const row = index ? definition.registers[Number(index[1])] : undefined;
-      const category = owner || name === "NVM_MAX_ENTRY_SIZE_BYTES" ? "public_size" :
-        row && row.type !== "reserved" && name === "MODBUS_IDX_" + row.name ? "register_index" :
-        area === "busy" && name === "MB_TRUE" ? "busy_callback_constant" : "other";
+      const category = owner || name === "NVM_MAXIMUM_ENTRY_SIZE_BYTES" ? "public_size" :
+        row && row.type !== "reserved" && name === "MODBUS_INDEX_" + row.name.toUpperCase() ? "register_index" :
+        area === "busy" && name === "MODBUS_TRUE" ? "busy_callback_constant" : "other";
       public_macros.push({name, ...where, expression, macro_type: category, ...owner});
     }
   }
